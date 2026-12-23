@@ -40,15 +40,16 @@ type Client struct {
 	retry            time.Duration
 
 	mu   sync.Mutex
-	api  string // agreed version, empty until asked
-	has  string // what the daemon speaks
-	self string // the image hullcheck runs from
+	api  string            // agreed version, empty until asked
+	has  string            // what the daemon speaks
+	self string            // the image hullcheck runs from
+	live map[string]string // name and id of our containers that are in use
 }
 
 // New returns a client. instance tells this installation's containers from
 // those of another one on the same server.
 func New(socket, instance string) *Client {
-	c := &Client{socket: socket, instance: instance, retry: 2 * time.Second}
+	c := &Client{socket: socket, instance: instance, retry: 2 * time.Second, live: map[string]string{}}
 	c.http = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.dial(ctx) }}}
 	return c
 }

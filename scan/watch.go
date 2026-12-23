@@ -46,13 +46,12 @@ func (s *Scanner) look(ctx context.Context) {
 	s.seeing.Lock()
 	defer s.seeing.Unlock()
 	tidy := false
-	if !s.swept { // what an earlier run left behind
-		if n, err := s.d.Sweep(ctx); err == nil {
-			s.swept, tidy = true, true
-			if n > 0 {
-				log.Printf("removed %d containers left over from an earlier run", n)
-			}
-		}
+	n, err := s.d.Sweep(ctx)
+	if n > 0 {
+		log.Printf("removed %d of hullcheck's own containers that were left over", n)
+	}
+	if err == nil && !s.swept {
+		s.swept, tidy = true, true
 	}
 	cs, err := s.d.Containers(ctx)
 	if ctx.Err() != nil {

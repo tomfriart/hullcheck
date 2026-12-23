@@ -264,7 +264,7 @@ func TestRestartMidScan(t *testing.T) {
 	eventually(t, "scanned again", func() bool { return state(st, "img1") == "done" && idle(s)() })
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.sweeps != 1 || !slices.Contains(w.log, "read img1") || slices.Contains(w.log, "read img2") {
+	if w.sweeps == 0 || !slices.Contains(w.log, "read img1") || slices.Contains(w.log, "read img2") {
 		t.Errorf("sweeps %d, %v", w.sweeps, w.log)
 	}
 }
@@ -677,4 +677,16 @@ func TestThrowawayContainersAreLeftOut(t *testing.T) {
 	// and a new one that stays is seen a little later
 	w.set(young(ctr("old", "img3"), time.Minute), young(ctr("stays", "img4"), 3*time.Minute))
 	eventually(t, "the one that stays is scanned", func() bool { return state(st, "img4") == "done" })
+}
+
+func TestSweepsEveryTimeItLooks(t *testing.T) {
+	w := &world{cs: []model.Container{ctr("a", "img1")}}
+	s, _, ctx := setup(t, w, nil)
+	s.Start(ctx)
+	sweeps := func(n int) func() bool {
+		return func() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.sweeps >= n }
+	}
+	eventually(t, "the first", sweeps(1))
+	w.ev <- struct{}{}
+	eventually(t, "another one", sweeps(2))
 }

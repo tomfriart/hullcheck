@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -124,16 +126,21 @@ func (c *Client) Start(ctx context.Context, s Spec, stdin io.Reader, line func([
 func (c *Client) start(ctx context.Context, s Spec, stdin io.Reader, line func([]byte)) (id string, out *output, err error) {
 	b := make([]byte, 4)
 	rand.Read(b)
-	res, err := c.do(ctx, "POST", "/containers/create?name="+url.QueryEscape("hullcheck-"+s.Kind+"-"+hex.EncodeToString(b)), c.body(s, stdin != nil))
+	name := "hullcheck-" + s.Kind + "-" + hex.EncodeToString(b)
+	c.use(name, "")
+	res, err := c.do(ctx, "POST", "/containers/create?name="+url.QueryEscape(name), c.body(s, stdin != nil))
 	if err != nil {
+		c.drop(name) // Docker may still make it: Sweep finds it then
 		return "", nil, err
 	}
 	var v struct{ Id string }
 	err = json.NewDecoder(res.Body).Decode(&v)
 	res.Body.Close()
 	if err != nil {
+		c.drop(name)
 		return "", nil, err
 	}
+	c.use(name, v.Id)
 	fail := func(err error) (string, *output, error) {
 		c.cleanup(v.Id)
 		return "", nil, err
@@ -288,6 +295,30 @@ func (c *Client) cleanup(id string) {
 	c.Remove(ctx, id)
 }
 
+func (c *Client) use(name, id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.live[name] = id
+}
+
+// drop says that a container, by name or id, is not in use any more.
+func (c *Client) drop(which string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.live, func(name, id string) bool { return name == which || id == which })
+}
+
+func (c *Client) inUse(x listed) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, n := range x.Names {
+		if _, ok := c.live[strings.TrimPrefix(n, "/")]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) mine(ctx context.Context, id string) ([]listed, error) {
 	f := map[string][]string{"label": {OwnerLabel + "=" + c.instance}}
 	if id != "" {
@@ -303,6 +334,7 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 	if len(id) != 64 {
 		return ErrNotOurs
 	}
+	defer c.drop(id) // also when it fails: Sweep tries again
 	l, err := c.mine(ctx, id)
 	if err != nil {
 		return err
@@ -317,7 +349,8 @@ func (c *Client) Remove(ctx context.Context, id string) error {
 	return res.Body.Close()
 }
 
-// Sweep removes what an earlier run left behind.
+// Sweep removes our containers that are not in use: left behind by an earlier
+// run, made by Docker after nobody waited any more, or not removed the first time.
 func (c *Client) Sweep(ctx context.Context) (int, error) {
 	l, err := c.mine(ctx, "")
 	if err != nil {
@@ -326,6 +359,9 @@ func (c *Client) Sweep(ctx context.Context) (int, error) {
 	n := 0
 	var errs []error
 	for _, x := range l {
+		if c.inUse(x) {
+			continue
+		}
 		if err := c.Remove(ctx, x.Id); err != nil {
 			errs = append(errs, err)
 		} else {

@@ -35,6 +35,8 @@ type daemon struct {
 	stdin    []byte
 	hang     bool // the container runs until it is killed
 	killed   chan struct{}
+	late     chan struct{} // creating takes longer than the client waits; closed when it is there
+	stuck    bool          // removing fails
 	events   chan string
 	digest   func() (int, string)
 	api      string
@@ -102,6 +104,10 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var b map[string]any
 		json.NewDecoder(r.Body).Decode(&b)
 		id := strings.Repeat("e", 64)
+		if d.late != nil {
+			<-r.Context().Done()
+			defer close(d.late)
+		}
 		labels := map[string]string{}
 		for k, v := range b["Labels"].(map[string]any) {
 			labels[k] = v.(string)
@@ -145,6 +151,10 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"StatusCode":%d}`, d.exit)
 	case r.Method == "DELETE":
 		id := strings.TrimPrefix(path, "/containers/")
+		if d.stuck {
+			w.WriteHeader(500)
+			return
+		}
 		d.mu.Lock()
 		d.requests = append(d.requests, "removed "+id+" v="+r.URL.Query().Get("v")+" force="+r.URL.Query().Get("force"))
 		var keep []fakeC
@@ -244,6 +254,40 @@ func TestSweep(t *testing.T) {
 	n, err := start(t, d).Sweep(context.Background())
 	if err != nil || n != 3 || len(d.cs) != 2 {
 		t.Errorf("removed %d, left %d, %v", n, len(d.cs), err)
+	}
+}
+
+// Docker can be so slow that a container appears after nobody waits for it any more.
+func TestSweepTakesWhatCameTooLate(t *testing.T) {
+	d := &daemon{late: make(chan struct{})}
+	c := start(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := c.Run(ctx, Spec{Kind: "worker", Image: "app"}, nil, nil); err == nil {
+		t.Error("no error")
+	}
+	<-d.late
+	if n, err := c.Sweep(context.Background()); n != 1 || err != nil || len(d.cs) != 0 {
+		t.Errorf("removed %d, left %d, %v", n, len(d.cs), err)
+	}
+}
+
+func TestSweepLeavesWhatIsInUse(t *testing.T) {
+	d := &daemon{hang: true, stuck: true}
+	c := start(t, d)
+	id, _, err := c.Start(context.Background(), Spec{Kind: "testcopy", Image: "app"}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.Sweep(context.Background()); n != 0 || err != nil || len(d.cs) != 1 {
+		t.Errorf("in use: removed %d, left %d, %v", n, len(d.cs), err)
+	}
+	if c.Remove(context.Background(), id) == nil {
+		t.Error("removing should fail here")
+	}
+	d.stuck = false
+	if n, err := c.Sweep(context.Background()); n != 1 || err != nil || len(d.cs) != 0 {
+		t.Errorf("after a failed removal: removed %d, left %d, %v", n, len(d.cs), err)
 	}
 }
 
