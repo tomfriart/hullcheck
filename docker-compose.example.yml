@@ -1,0 +1,22 @@
+# Copy to docker-compose.yml, and look at the three lines marked with <--
+services:
+  hullcheck:
+    image: ghcr.io/tomfriart/hullcheck:latest
+    container_name: hullcheck
+    restart: unless-stopped
+    ports:
+      - "8087:8087"
+    group_add:
+      - "281" # <-- the group of the Docker socket: stat -c %g /var/run/docker.sock (281 on Unraid)
+    security_opt:
+      - no-new-privileges
+    cap_drop:
+      - ALL
+    volumes:
+      - ./data:/data # <-- must belong to user 99: mkdir data && sudo chown 99:100 data
+      # access to Docker is access to the whole server: keep this page on your own network
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      TZ: Etc/UTC # <-- your time zone
+      # Host names the page may be opened by besides IP addresses
+      # ALLOWED_HOSTS: "hullcheck.lan"
