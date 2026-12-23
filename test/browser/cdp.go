@@ -75,7 +75,8 @@ func open(bin string) (*chrome, error) {
 			case "Runtime.exceptionThrown":
 				c.errs = append(c.errs, "script error: "+short(string(m.Params)))
 			case "Log.entryAdded":
-				if s := string(m.Params); strings.Contains(s, `"level":"error"`) && !strings.Contains(s, "/api/containers/gone") && !strings.Contains(s, "status of 401") && !strings.Contains(s, "status of 400") && !strings.Contains(s, "status of 502") {
+				// Chrome sometimes reports a good icon as broken when a page is left at once; main checks the icon itself.
+				if s := string(m.Params); strings.Contains(s, `"level":"error"`) && !strings.Contains(s, "/api/containers/gone") && !strings.Contains(s, "status of 401") && !strings.Contains(s, "status of 400") && !strings.Contains(s, "status of 502") && !strings.Contains(s, "icon from the Manifest") {
 					c.errs = append(c.errs, "browser error: "+short(s))
 				}
 			}

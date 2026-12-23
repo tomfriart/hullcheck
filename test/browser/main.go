@@ -68,6 +68,9 @@ func main() {
 	if err := probe.visit(start("", 9099) + "/"); err != nil {
 		must(fmt.Errorf("the overview does not even open: %v %v", err, probe.errs))
 	}
+	if err := probe.js(`(async()=>{const i=new Image(); i.src="/icon.svg"; await i.decode()})()`, nil); err != nil {
+		must(fmt.Errorf("the icon is not a picture: %v", err))
+	}
 	probe.cmd.Process.Kill()
 
 	var all sync.WaitGroup

@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 out=$(pwd)/.browser; mkdir -p "$out/pictures"
 ./go.sh build -o .browser/hullcheck .
 ./go.sh build -o .browser/check ./test/browser
-exec docker run --rm --network none --user 0 --entrypoint /check \
+# its files are kept in memory: on a busy disk, saving can take longer than the check waits
+exec docker run --rm --network none --tmpfs /tmp --user 0 --entrypoint /check \
   -v "$out/hullcheck":/hullcheck:ro -v "$out/check":/check:ro -v "${PICTURES:-$out/pictures}":/pictures \
   -e PICTURES="${PICTURES:+/pictures}" -e ONLY="${ONLY:-}" zenika/alpine-chrome:latest
