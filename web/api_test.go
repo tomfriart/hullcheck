@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -130,7 +131,7 @@ func TestOverview(t *testing.T) {
 	if c := r.do("GET", "/api/overview", "", &o); c != 200 {
 		t.Fatal(c)
 	}
-	if n := o.Counts; n["urgent"]+n["wait"]+n["fine"]+n["unknown"] != 4 || n["total"] != 4 || n["fine"] != 1 || n["unknown"] != 1 {
+	if n := o.Counts; n["urgent"] != 0 || n["urgent"]+n["wait"]+n["fine"]+n["unknown"] != 4 || n["total"] != 4 || n["fine"] != 1 || n["unknown"] != 1 {
 		t.Errorf("%v", n)
 	}
 	if len(o.Rows) != 4 || o.Live.Running[0].Step != "testing" {
@@ -389,5 +390,44 @@ func TestDisksAreNotListedForEveryRequest(t *testing.T) {
 	r.do("GET", "/api/disks", "", nil)
 	if n := r.e.listed.Load(); n != 2 {
 		t.Errorf("not listed again later: %d", n)
+	}
+}
+
+func TestGroupsOnThePage(t *testing.T) {
+	r := build(t)
+	open, doubted, likely := finding("CVE-4-0", "high", "a"), finding("CVE-4-1", "critical", "b"), finding("CVE-4-2", "medium", "c")
+	open.FixState, open.FixVersion = "wont-fix", ""
+	doubted.FixState, doubted.FixVersion, doubted.Past, doubted.InUse = "not-fixed", "", "1.5", true
+	likely.EPSS = 0.25
+	r.s.SaveScan(model.Scan{ImageID: "img1", State: "done", At: time.Now()}, []model.Finding{open, doubted, likely, finding("CVE-4-3", "high", "d")})
+	r.s.SaveScan(model.Scan{ImageID: "newer:sha256:n", State: "done", At: time.Now()}, []model.Finding{open, doubted, likely})
+	r.s.SaveNewer(model.Newer{ImageID: "img1", State: "scanned", Digest: "sha256:n"})
+	var d Detail
+	r.do("GET", "/api/containers/web", "", &d)
+	got := map[string]string{}
+	for _, i := range d.Findings {
+		got[i.ID] = i.Group + " " + i.Fix + " " + i.Past
+	}
+	want := map[string]string{"CVE-4-0": "none never ", "CVE-4-1": "doubt none 1.5", "CVE-4-2": "risk made ", "CVE-4-3": "now newer "}
+	if !maps.Equal(got, want) {
+		t.Errorf("%v", got)
+	}
+	if d.InUse != 0 || d.Verdict.Doubt != 1 || d.Change.Now.Total != 3 || d.Change.New != 3 {
+		t.Errorf("a false alarm is counted: %+v %+v", d, d.Change)
+	}
+}
+
+// "Not seen in use" may only be said when there was something to see.
+func TestSeen(t *testing.T) {
+	r := build(t)
+	for want, run := range map[string]model.TestRun{"seen": {Outcome: "ran", Loaded: []string{"/a"}}, "seen too": {Outcome: "wrote_too_much", Loaded: []string{"/a"}},
+		"": {Outcome: "stopped_early", Loaded: []string{"/a"}}, " ": {Outcome: "ran"}, "  ": {Outcome: "not_started"}} {
+		run.ImageID = "img1"
+		r.s.SaveTestRun(run)
+		var d Detail
+		r.do("GET", "/api/containers/web", "", &d)
+		if d.Seen != (strings.TrimSpace(want) != "") {
+			t.Errorf("%+v: %v", run, d.Seen)
+		}
 	}
 }

@@ -49,7 +49,7 @@ func (r *rig) fresh() *Alerts {
 }
 
 func f(id, sev string, exploited bool) model.Finding {
-	return model.Finding{ID: id, Severity: sev, Package: "openssl", Version: "1", Exploited: exploited}
+	return model.Finding{ID: id, Severity: sev, Package: "openssl", Version: "1", Exploited: exploited, FixState: "fixed", FixVersion: "2"}
 }
 
 func (r *rig) has(name string, fs ...model.Finding) {
@@ -63,8 +63,21 @@ func (r *rig) has(name string, fs ...model.Finding) {
 		if _, err := r.s.SaveContainers(append(cs, model.Container{Name: name, ImageID: "i-" + name, Ref: name, State: "running"}), r.now); err != nil {
 			r.t.Fatal(err)
 		}
+		r.newer(name, "local") // so a fix that exists can be used
 	}
 	if err := r.s.SaveScan(model.Scan{ImageID: "i-" + name, State: "done", At: r.now}, fs); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// newer sets what is known about a newer image of a container.
+func (r *rig) newer(name, state string) {
+	r.t.Helper()
+	n := model.Newer{ImageID: "i-" + name, State: state}
+	if state == "scanned" {
+		n.Digest = "sha256:n"
+	}
+	if err := r.s.SaveNewer(n); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -165,7 +178,7 @@ func TestSummaryInTheMorning(t *testing.T) {
 	r.has("web")
 	r.step()
 	r.has("web", f("CVE-8", "high", false), f("CVE-7", "medium", false))
-	r.s.SaveNewer(model.Newer{ImageID: "i-web", State: "available", Digest: "sha256:n"})
+	r.newer("web", "scanned")
 	if m := r.step(); len(m) != 0 {
 		t.Fatalf("too early: %v", m)
 	}
@@ -289,5 +302,56 @@ func TestSummaryWithoutScanningNewImages(t *testing.T) {
 	r.s.SaveContainers(append(cs, model.Container{Name: "b", ImageID: "i-b", Ref: "b", State: "running"}), r.now)
 	if m := r.step(); len(m) != 1 {
 		t.Errorf("waits for a container that is not going to be scanned: %v", m)
+	}
+}
+
+// Nobody can do anything about a finding without a fix, so it is only told when that changes.
+func TestQuietUntilItCanBeDealtWith(t *testing.T) {
+	r := build(t)
+	known, late := f("CVE-1", "critical", false), f("CVE-2", "critical", false)
+	known.FixState = "not-fixed"
+	r.has("web", known)
+	r.newer("web", "none")
+	if m := r.step(); len(m) != 1 { // the first message
+		t.Fatalf("%v", m)
+	}
+	r.has("web", known, late)
+	r.now = r.now.AddDate(0, 0, 1)
+	if m := r.step(); len(m) != 0 {
+		t.Fatalf("told about something nobody can do anything about: %v", m)
+	}
+	r.newer("web", "scanned")
+	m := r.step()
+	if len(m) != 1 || !strings.Contains(text(m), "CVE-1") || !strings.Contains(text(m), "CVE-2") || !strings.Contains(text(m), "Update: fixes all 2") || !strings.Contains(m[0].Title, "1 container needs attention") {
+		t.Errorf("%v", m)
+	}
+	if m := r.step(); len(m) != 0 {
+		t.Errorf("twice: %v", m)
+	}
+}
+
+func TestAttacksBecomeLikely(t *testing.T) {
+	r := build(t)
+	x := f("CVE-1", "medium", false)
+	r.has("web", x)
+	r.step()
+	x.EPSS = 0.4
+	r.has("web", x)
+	if m := r.step(); len(m) != 1 || !strings.Contains(text(m), "CVE-1 (medium, openssl, attacks are likely)") || !strings.HasPrefix(m[0].Title, "Attacks are likely") {
+		t.Fatalf("%v", m)
+	}
+	x.EPSS = 0.09
+	r.has("web", x)
+	r.step()
+	x.EPSS = 0.11
+	r.has("web", x)
+	if m := r.step(); len(m) != 0 {
+		t.Errorf("again every time the estimate moves: %v", m)
+	}
+	x.Past = "2"
+	x.ID = "CVE-2"
+	r.has("web", x)
+	if m := r.step(); len(m) != 0 {
+		t.Errorf("a false alarm is sent: %v", m)
 	}
 }

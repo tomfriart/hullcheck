@@ -22,6 +22,7 @@ type Row struct {
 	Scan      model.Scan     `json:"scan"`
 	Run       *model.TestRun `json:"run,omitempty"`
 	Newer     model.Newer    `json:"newer"`
+	Seen      bool           `json:"seen"`              // the copy ran as long as it may, and what it used is known
 	Smaller   *Edition       `json:"smaller,omitempty"` // only when it is clearly better
 
 	Findings []model.Finding `json:"-"`
@@ -61,6 +62,7 @@ func Rows(s *store.Store, now time.Time) ([]Row, error) {
 		if run, ok, err := s.TestRun(c.ImageID); err != nil {
 			return nil, err
 		} else if ok {
+			r.Seen = (run.Outcome == "ran" || run.Outcome == "wrote_too_much") && len(run.Loaded) > 0
 			run.Loaded = nil
 			r.Run = &run
 		}

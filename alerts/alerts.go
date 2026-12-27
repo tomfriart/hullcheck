@@ -55,11 +55,12 @@ func (a *Alerts) Run(ctx context.Context) {
 	}
 }
 
-// item is a finding nobody was told about yet.
+// item is a finding to do something about that nobody was told about yet.
 type item struct {
 	f         model.Finding
 	sev       string
-	exploited bool // known to be used in attacks, and that is new
+	exploited bool // known to be used in attacks
+	likely    bool // or attacks are likely
 	keys      []string
 }
 
@@ -114,11 +115,7 @@ func (a *Alerts) Step(ctx context.Context) error {
 	}
 	atOnce, later := map[string][]item{}, map[string][]item{}
 	for _, r := range rows {
-		items, err := a.fresh(r, set, sent, now)
-		if err != nil {
-			return err
-		}
-		for _, i := range items {
+		for _, i := range fresh(r, sent) {
 			if urgent(i, set.AlertNow) {
 				atOnce[r.Name] = append(atOnce[r.Name], i)
 			} else {
@@ -190,20 +187,22 @@ func newerKey(r scan.Row) string {
 	return key("n", r.Name, r.Newer.Digest)
 }
 
+// quiet tells whether nothing can be done about findings of a group. They are
+// told when that changes.
+func quiet(group string) bool {
+	return group == scan.Later || group == scan.None || group == scan.Doubt
+}
+
 // fresh returns the findings of a container that were not sent yet.
-func (a *Alerts) fresh(r scan.Row, set model.Settings, sent map[string]bool, now time.Time) ([]item, error) {
+func fresh(r scan.Row, sent map[string]bool) []item {
 	if r.Scan.At.IsZero() {
-		return nil, nil
-	}
-	accepted, err := a.Store.Accepted(r.Name, now)
-	if err != nil {
-		return nil, err
+		return nil
 	}
 	at := map[string]int{}
 	var out []item
 	sev := model.Distinct(r.Findings)
 	for _, f := range r.Findings {
-		if accepted[f.ID] {
+		if g := r.Verdict.Of[f.ID]; g == "" || quiet(g) { // accepted or not severe enough, or nothing can be done
 			continue
 		}
 		i, ok := at[f.ID]
@@ -212,23 +211,30 @@ func (a *Alerts) fresh(r scan.Row, set model.Settings, sent map[string]bool, now
 			at[f.ID] = i
 			out = append(out, item{f: f, sev: sev[f.ID], keys: []string{key("f", r.Name, f.ID)}})
 		}
-		if f.Exploited && !out[i].exploited {
-			out[i].exploited = true
-			out[i].keys = append(out[i].keys, key("x", r.Name, f.ID))
+		out[i].exploited = out[i].exploited || f.Exploited
+		out[i].likely = out[i].likely || f.EPSS >= scan.LikelyFrom
+	}
+	for i := range out {
+		if x := &out[i]; x.exploited {
+			x.likely = false
+			x.keys = append(x.keys, key("x", r.Name, x.f.ID))
+		} else if x.likely {
+			x.keys = append(x.keys, key("l", r.Name, x.f.ID))
 		}
 	}
-	// keep what counts and is new, or is new as used in attacks
+	// keep what is new, or is new as used in attacks
 	return slices.DeleteFunc(out, func(i item) bool {
-		return !scan.Counts(i.sev, i.exploited, set.Lowest) || sent[i.keys[0]] && (!i.exploited || sent[key("x", r.Name, i.f.ID)])
-	}), nil
+		return !slices.ContainsFunc(i.keys, func(k string) bool { return !sent[k] })
+	})
 }
 
 func urgent(i item, choice string) bool {
+	attack := i.exploited || i.likely
 	switch choice {
 	case "critical":
-		return i.exploited || i.sev == "critical"
+		return attack || i.sev == "critical"
 	case "high":
-		return i.exploited || i.sev == "critical" || i.sev == "high"
+		return attack || i.sev == "critical" || i.sev == "high"
 	}
 	return false
 }
@@ -268,19 +274,31 @@ func bold(name string) string { return "**" + plain(name) + "**" }
 
 func newFindings(rows []scan.Row, by map[string][]item) Message {
 	var l []string
-	attacked := false
+	attacked, likely := false, false
 	for _, r := range rows {
 		items := by[r.Name]
 		if len(items) == 0 {
 			continue
 		}
-		sort.SliceStable(items, func(i, j int) bool { return items[i].exploited && !items[j].exploited })
+		rank := func(i item) int {
+			switch {
+			case i.exploited:
+				return 0
+			case i.likely:
+				return 1
+			}
+			return 2
+		}
+		sort.SliceStable(items, func(i, j int) bool { return rank(items[i]) < rank(items[j]) })
 		var ids []string
 		for _, i := range items[:min(3, len(items))] {
 			t := i.sev + ", " + plain(i.f.Package)
 			if i.exploited {
 				t += ", used in attacks"
 				attacked = true
+			} else if i.likely {
+				t += ", attacks are likely"
+				likely = true
 			}
 			ids = append(ids, plain(i.f.ID)+" ("+t+")")
 		}
@@ -290,9 +308,11 @@ func newFindings(rows []scan.Row, by map[string][]item) Message {
 		}
 		l = append(l, s+"."+todo(r))
 	}
-	m := Message{"New vulnerabilities in " + plural(len(l), "container", "containers"), lines(l), red}
+	m := Message{plural(len(l), "container needs", "containers need") + " attention", lines(l), red}
 	if attacked {
-		m.Title = "Used in attacks: " + strings.ToLower(m.Title[:1]) + m.Title[1:]
+		m.Title = "Used in attacks: " + m.Title
+	} else if likely {
+		m.Title = "Attacks are likely: " + m.Title
 	}
 	return m
 }
@@ -344,9 +364,14 @@ func (a *Alerts) hello(ctx context.Context, hook string, rows []scan.Row, now ti
 			l = append(l, bold(r.Name)+todo(r))
 		}
 		for _, f := range r.Findings {
+			if quiet(r.Verdict.Of[f.ID]) {
+				continue
+			}
 			keys = append(keys, key("f", r.Name, f.ID))
 			if f.Exploited {
 				keys = append(keys, key("x", r.Name, f.ID))
+			} else if f.EPSS >= scan.LikelyFrom {
+				keys = append(keys, key("l", r.Name, f.ID))
 			}
 		}
 		if k := newerKey(r); k != "" {

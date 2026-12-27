@@ -80,7 +80,9 @@ type Item struct {
 	Exploited bool     `json:"exploited,omitempty"`
 	InUse     bool     `json:"inUse,omitempty"`
 	EPSS      float64  `json:"epss,omitempty"`
-	Fix       string   `json:"fix"` // newer: the newer image has it; made: fixed, but in no image yet; none; never
+	Group     string   `json:"group,omitempty"` // what can be done about it, see scan.Now
+	Fix       string   `json:"fix"`             // newer: the newer image has it; made: fixed, but in no image yet; none; never
+	Past      string   `json:"past,omitempty"`  // the version that fixed it, of a false alarm
 	Packages  []Pkg    `json:"packages"`
 }
 
@@ -111,7 +113,6 @@ type Detail struct {
 	Below      int     `json:"below"` // less severe than the lowest that is shown
 	InUse      int     `json:"inUse"`
 	Lowest     string  `json:"lowest"`
-	NoFixApart bool    `json:"noFixApart"`
 	TestOff    bool    `json:"testOff"`
 	AcceptDays int     `json:"acceptDays"`
 }
@@ -147,7 +148,7 @@ func group(fs []model.Finding, newer map[string]string, scanned bool) []Item {
 		if !ok {
 			i = len(out)
 			at[f.ID] = i
-			it := Item{ID: f.ID, Aliases: f.Aliases, Severity: highest[f.ID], Fix: "none"}
+			it := Item{ID: f.ID, Aliases: f.Aliases, Severity: highest[f.ID], Fix: "none", Past: f.Past}
 			if _, still := newer[f.ID]; scanned && !still {
 				it.Fix = "newer"
 			}
@@ -197,7 +198,7 @@ func (s *server) container(w http.ResponseWriter, r *http.Request) {
 	}
 	img, _, _ := s.Store.Image(x.ImageID)
 	d := Detail{Row: x, Size: img.Size, Local: x.Newer.State == "local", Findings: []Item{}, Accepted: []Item{}, Lowest: set.Lowest,
-		NoFixApart: set.NoFixApart, TestOff: !set.TestRun || slices.Contains(set.SkipTest, x.Name), AcceptDays: set.AcceptDays}
+		TestOff: !set.TestRun || slices.Contains(set.SkipTest, x.Name), AcceptDays: set.AcceptDays}
 	newer := map[string]string{}
 	if x.Newer.State == "scanned" {
 		fs, err := s.Store.Findings("newer:" + x.Newer.Digest)
@@ -205,9 +206,15 @@ func (s *server) container(w http.ResponseWriter, r *http.Request) {
 			oops(w, err)
 			return
 		}
-		newer = model.Distinct(fs)
+		newer = model.Distinct(slices.DeleteFunc(fs, func(f model.Finding) bool { return f.Past != "" && !f.Exploited }))
 	}
 	for _, it := range group(x.Findings, newer, x.Newer.State == "scanned") {
+		it.Group = x.Verdict.Of[it.ID]
+		if it.Group == scan.Doubt {
+			it.Fix = "none"
+		} else {
+			it.Past = ""
+		}
 		switch {
 		case accepted[it.ID]:
 			d.Accepted = append(d.Accepted, it)
@@ -215,7 +222,7 @@ func (s *server) container(w http.ResponseWriter, r *http.Request) {
 			d.Below++
 		default:
 			d.Findings = append(d.Findings, it)
-			if it.InUse {
+			if it.InUse && it.Group != scan.Doubt {
 				d.InUse++
 			}
 		}
@@ -247,24 +254,15 @@ func (s *server) change(x scan.Row, set model.Settings) (*Change, error) {
 	judge := func(fs []model.Finding) scan.Verdict {
 		return scan.Judge(scan.Input{State: "done", Findings: fs, Lowest: set.Lowest, Now: s.Now()})
 	}
-	shown := func(fs []model.Finding) map[string]bool {
-		m := map[string]bool{}
-		for _, it := range group(fs, nil, false) {
-			if scan.Counts(it.Severity, it.Exploited, set.Lowest) {
-				m[it.ID] = true
-			}
-		}
-		return m
-	}
 	c := &Change{At: x.ChangedAt, Before: judge(old), Now: judge(x.Findings)}
-	was, is := shown(old), shown(x.Findings)
-	for id := range was {
-		if !is[id] {
+	shown := func(v scan.Verdict, id string) bool { g := v.Of[id]; return g != "" && g != scan.Doubt }
+	for id := range c.Before.Of {
+		if shown(c.Before, id) && !shown(c.Now, id) {
 			c.Fixed++
 		}
 	}
-	for id := range is {
-		if !was[id] {
+	for id := range c.Now.Of {
+		if shown(c.Now, id) && !shown(c.Before, id) {
 			c.New++
 		}
 	}
