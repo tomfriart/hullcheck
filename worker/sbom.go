@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"hullcheck/model"
 )
@@ -33,6 +34,7 @@ func ReadSyft(r io.Reader) (*List, error) {
 			Metadata  json.RawMessage
 		}
 		Distro struct{ PrettyName, Name, Version string }
+		Source struct{ Metadata json.RawMessage }
 	}
 	if err := json.NewDecoder(r).Decode(&v); err != nil {
 		return nil, fmt.Errorf("the package list is not readable: %w", err)
@@ -40,6 +42,10 @@ func ReadSyft(r io.Reader) (*List, error) {
 	l := &List{Info: model.Info{Packages: len(v.Artifacts), Types: map[string]int{}, OS: v.Distro.PrettyName}, files: map[string][]string{}}
 	if l.Info.OS == "" {
 		l.Info.OS = strings.TrimSpace(v.Distro.Name + " " + v.Distro.Version)
+	}
+	var image struct{ Config []byte }
+	if json.Unmarshal(v.Source.Metadata, &image) == nil { // a folder has none
+		json.Unmarshal(image.Config, &struct{ Created *time.Time }{&l.Info.Created})
 	}
 	for _, a := range v.Artifacts {
 		l.Info.Types[a.Type]++

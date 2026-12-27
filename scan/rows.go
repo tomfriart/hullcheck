@@ -22,6 +22,7 @@ type Row struct {
 	Scan      model.Scan     `json:"scan"`
 	Run       *model.TestRun `json:"run,omitempty"`
 	Newer     model.Newer    `json:"newer"`
+	Smaller   *Edition       `json:"smaller,omitempty"` // only when it is clearly better
 
 	Findings []model.Finding `json:"-"`
 }
@@ -77,6 +78,11 @@ func Rows(s *store.Store, now time.Time) ([]Row, error) {
 			}
 		}
 		r.Verdict = Judge(in)
+		if set.Smaller && r.Verdict.Level != "unknown" {
+			if r.Smaller, err = edition(s, c.ImageID, r.Verdict, in.Accepted, set.Lowest); err != nil {
+				return nil, err
+			}
+		}
 		rows = append(rows, r)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return Less(rows[i], rows[j]) })

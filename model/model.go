@@ -91,6 +91,14 @@ type Newer struct {
 	At      time.Time `json:"at"`
 }
 
+// Smaller is a smaller edition of an image, such as redis:alpine.
+type Smaller struct {
+	ImageID string    `json:"imageId"`       // the image in use
+	Ref     string    `json:"ref,omitempty"` // empty: there is none worth it
+	Digest  string    `json:"digest,omitempty"`
+	At      time.Time `json:"at"` // when the registry was asked
+}
+
 // Event is one line of the history page.
 type Event struct {
 	ID        int64     `json:"id"`
@@ -116,7 +124,7 @@ type Settings struct {
 	TestMaxMB   int      `json:"testMaxMB"`
 	SkipTest    []string `json:"skipTest"`
 	Lowest      string   `json:"lowest"`
-	NoFixApart  bool     `json:"noFixApart"`
+	Smaller     bool     `json:"smaller"`    // look for a smaller edition of an image
 	AcceptDays  int      `json:"acceptDays"` // 0: accepted findings never return
 	Exposed     []string `json:"exposed"`    // reachable from the internet
 	AlertNow    string   `json:"alertNow"`   // critical, high or none
@@ -126,7 +134,7 @@ type Settings struct {
 // Defaults are the settings of a new installation.
 func Defaults() Settings {
 	return Settings{KeepFreeGB: 10, HistoryDays: 90, ScanNew: true, DailyAt: "04:00", Stopped: true, Parallel: 2, NewerImages: true,
-		TestRun: true, TestSeconds: 60, TestMaxMB: 1000, SkipTest: []string{}, Lowest: "medium", NoFixApart: true, AcceptDays: 90,
+		TestRun: true, TestSeconds: 60, TestMaxMB: 1000, SkipTest: []string{}, Lowest: "medium", Smaller: true, AcceptDays: 90,
 		Exposed: []string{}, AlertNow: "critical", SummaryAt: "08:00"}
 }
 
@@ -135,6 +143,7 @@ type Info struct {
 	Packages int            `json:"packages"`
 	Types    map[string]int `json:"types"`
 	OS       string         `json:"os"`
+	Created  time.Time      `json:"created,omitzero"` // only known of an image from a registry
 }
 
 // Disk is a disk of this server that could hold the work folder.

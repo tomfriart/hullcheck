@@ -49,6 +49,10 @@ func (s *Scanner) queueDaily(newList bool) error {
 	if err != nil {
 		return err
 	}
+	set, err := s.s.Settings()
+	if err != nil {
+		return err
+	}
 	for _, id := range ids {
 		sc, _, err := s.s.Scan(id)
 		if err != nil {
@@ -61,6 +65,9 @@ func (s *Scanner) queueDaily(newList bool) error {
 			s.add(Job{Kind: "match", ImageID: id, Names: names[id], Why: "daily check", prio: prioDaily})
 		}
 		s.add(Job{Kind: "newer", ImageID: id, Names: names[id], Why: "look for a newer image", prio: prioNewer})
+		if set.Smaller {
+			s.add(Job{Kind: "smaller", ImageID: id, Names: names[id], Why: "look for a smaller edition", prio: prioSmaller})
+		}
 	}
 	s.add(Job{Kind: "clean", Why: "daily check", prio: prioClean})
 	return nil
@@ -84,6 +91,9 @@ func (s *Scanner) clean(ctx context.Context) error {
 		keep = append(keep, id)
 		if n, ok, _ := s.s.Newer(id); ok && n.Digest != "" {
 			keep = append(keep, newerID(n.Digest))
+		}
+		if n, ok, _ := s.s.Smaller(id); ok && n.Digest != "" {
+			keep = append(keep, smallerID(n.Digest))
 		}
 	}
 	return s.w.Clean(ctx, keep)

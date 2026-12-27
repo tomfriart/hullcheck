@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func fixture(t *testing.T, name string) io.Reader {
@@ -27,6 +28,11 @@ func TestReadSyft(t *testing.T) {
 	l, err := ReadSyft(fixture(t, "mysql_8_1_0.syft"))
 	if err != nil || l.Info.Packages != 143 || l.Info.Types["rpm"] != 122 || l.Info.Types["python"] != 17 || l.Info.Types["file"] != 0 || !strings.Contains(l.Info.OS, "8.8") {
 		t.Errorf("%+v %v", l.Info, err)
+	}
+	// {"created":"2026-11-02T03:04:05Z","os":"linux"}
+	l, err = ReadSyft(strings.NewReader(`{"artifacts":[],"source":{"type":"image","metadata":{"config":"eyJjcmVhdGVkIjoiMjAyNi0xMS0wMlQwMzowNDowNVoiLCJvcyI6ImxpbnV4In0="}}}`))
+	if err != nil || l.Info.Created.Format(time.DateOnly) != "2026-11-02" {
+		t.Errorf("%+v %v", l, err)
 	}
 	if _, err := ReadSyft(strings.NewReader(`{"artifacts":`)); err == nil {
 		t.Error("a cut-off list was accepted")

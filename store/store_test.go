@@ -124,10 +124,12 @@ func TestPruneKeepsCurrent(t *testing.T) {
 	s := open(t)
 	save(t, s, t0, model.Container{Name: "x", ImageID: "sha256:prev"})
 	save(t, s, t0, model.Container{Name: "x", ImageID: "sha256:cur"})
-	for _, id := range []string{"sha256:old", "sha256:cur", "sha256:prev", "newer:sha256:n", "newer:sha256:gone"} {
+	for _, id := range []string{"sha256:old", "sha256:cur", "sha256:prev", "newer:sha256:n", "newer:sha256:gone", "smaller:sha256:s", "smaller:sha256:gone"} {
 		s.SaveScan(model.Scan{ImageID: id, State: "done", At: t0}, nil)
 	}
 	s.SaveNewer(model.Newer{ImageID: "sha256:cur", State: "scanned", Digest: "sha256:n", At: t0})
+	s.SaveSmaller(model.Smaller{ImageID: "sha256:cur", Ref: "x:alpine", Digest: "sha256:s", At: t0})
+	s.SaveSmaller(model.Smaller{ImageID: "sha256:old", At: t0})
 	save(t, s, t0.AddDate(0, 0, 60), model.Container{Name: "x", ImageID: "sha256:cur"}, model.Container{Name: "own", ImageID: "sha256:local"})
 	s.SaveNewer(model.Newer{ImageID: "sha256:local", State: "local", At: t0}) // has no digest
 	s.AddEvent(model.Event{At: t0, Kind: "scanned", Container: "x", Text: "old"})
@@ -135,10 +137,16 @@ func TestPruneKeepsCurrent(t *testing.T) {
 	if err := s.Prune(t0.AddDate(0, 0, 50)); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]bool{"sha256:old": false, "sha256:cur": true, "sha256:prev": false, "newer:sha256:n": true, "newer:sha256:gone": false} {
+	for id, want := range map[string]bool{"sha256:old": false, "sha256:cur": true, "sha256:prev": false, "newer:sha256:n": true, "newer:sha256:gone": false, "smaller:sha256:s": true, "smaller:sha256:gone": false} {
 		if _, ok, _ := s.Scan(id); ok != want {
 			t.Errorf("%s kept=%v, want %v", id, ok, want)
 		}
+	}
+	if n, ok, err := s.Smaller("sha256:cur"); !ok || err != nil || n.Ref != "x:alpine" {
+		t.Errorf("%+v %v", n, err)
+	}
+	if _, ok, _ := s.Smaller("sha256:old"); ok {
+		t.Error("the smaller edition of a gone image is kept")
 	}
 	if ev, _ := s.Events(10); len(ev) != 1 || ev[0].Text != "recent" {
 		t.Errorf("events %v", ev)
@@ -152,7 +160,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.WorkFolder != "" || g.KeepFreeGB != 10 || g.HistoryDays != 90 || !g.ScanNew || g.DailyAt != "04:00" || !g.Stopped || g.Parallel != 2 ||
-		!g.TestRun || g.TestSeconds != 60 || g.TestMaxMB != 1000 || g.Lowest != "medium" || !g.NoFixApart || g.AcceptDays != 90 ||
+		!g.TestRun || g.TestSeconds != 60 || g.TestMaxMB != 1000 || g.Lowest != "medium" || !g.Smaller || g.AcceptDays != 90 ||
 		g.AlertNow != "critical" || g.SummaryAt != "08:00" || !g.NewerImages {
 		t.Errorf("%+v", g)
 	}

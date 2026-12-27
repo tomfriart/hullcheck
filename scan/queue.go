@@ -46,7 +46,7 @@ type Copier interface {
 
 // Job is one piece of work, waiting or under way.
 type Job struct {
-	Kind    string    `json:"kind"` // scan, match, newer, update or clean
+	Kind    string    `json:"kind"` // scan, match, newer, smaller, update or clean
 	ImageID string    `json:"imageId,omitempty"`
 	Names   []string  `json:"names,omitempty"` // the containers it is for
 	Why     string    `json:"why"`
@@ -70,6 +70,7 @@ const (
 	prioFirst
 	prioDaily
 	prioNewer
+	prioSmaller
 	prioClean
 )
 
@@ -274,6 +275,11 @@ func (s *Scanner) ScanContainer(name string) error {
 	return ErrUnknown
 }
 
+// after is the order of the work on one image: what a newer image fixes is
+// only known after the scan of the image itself, and whether a smaller edition
+// is better only after that.
+var after = map[string]int{"scan": 0, "match": 0, "newer": 1, "smaller": 2}
+
 // next takes the first job that may start now.
 func (s *Scanner) next(set model.Settings, haveList bool) *Job {
 	s.mu.Lock()
@@ -298,8 +304,8 @@ func (s *Scanner) next(set model.Settings, haveList bool) *Job {
 		if alone(j) && len(s.running) > 0 {
 			return nil
 		}
-		if j.Kind == "newer" { // what the newer image fixes is only known after the scan of the image itself
-			own := func(x *Job) bool { return x != j && x.ImageID == j.ImageID }
+		if after[j.Kind] > 0 {
+			own := func(x *Job) bool { return x.ImageID == j.ImageID && after[x.Kind] < after[j.Kind] }
 			if slices.ContainsFunc(s.queue, own) || slices.ContainsFunc(s.running, own) {
 				continue
 			}
@@ -372,6 +378,8 @@ func (s *Scanner) work(j *Job) {
 			err = s.matchAgain(ctx, j)
 		case "newer":
 			err = s.newer(ctx, j)
+		case "smaller":
+			err = s.smaller(ctx, j)
 		case "clean":
 			err = s.clean(ctx)
 		}

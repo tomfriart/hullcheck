@@ -171,6 +171,15 @@ func (s *Store) TestRun(imageID string) (r model.TestRun, ok bool, err error) {
 // SaveNewer records what is known about a newer image.
 func (s *Store) SaveNewer(n model.Newer) error { return s.putRec("newer", n.ImageID, n) }
 
+// SaveSmaller records what is known about a smaller edition of an image.
+func (s *Store) SaveSmaller(n model.Smaller) error { return s.putRec("smaller", n.ImageID, n) }
+
+// Smaller returns what is known about a smaller edition of an image.
+func (s *Store) Smaller(imageID string) (n model.Smaller, ok bool, err error) {
+	ok, err = s.getRec("smaller", imageID, &n)
+	return
+}
+
 // Newer returns what is known about a newer image.
 func (s *Store) Newer(imageID string) (n model.Newer, ok bool, err error) {
 	ok, err = s.getRec("newer", imageID, &n)
@@ -388,9 +397,11 @@ func (s *Store) Prune(before time.Time) error {
 		`DELETE FROM sent WHERE ?1 > 0 AND key LIKE '_|%|%' AND substr(key, 3, instr(substr(key, 3), '|') - 1) NOT IN (SELECT name FROM container)`,
 		`UPDATE container SET prev_image = '' WHERE changed_at < ?1`,
 		`DELETE FROM accepted WHERE until > 0 AND until < ?1`,
-		`DELETE FROM scan WHERE at < ?1 AND image_id NOT LIKE 'newer:%' AND image_id NOT IN (SELECT image_id FROM container UNION SELECT prev_image FROM container)`,
+		`DELETE FROM scan WHERE at < ?1 AND image_id NOT LIKE 'newer:%' AND image_id NOT LIKE 'smaller:%' AND image_id NOT IN (SELECT image_id FROM container UNION SELECT prev_image FROM container)`,
 		`DELETE FROM newer WHERE ?1 > 0 AND image_id NOT IN (SELECT image_id FROM container)`,
 		`DELETE FROM scan WHERE ?1 > 0 AND image_id LIKE 'newer:%' AND image_id NOT IN (SELECT 'newer:' || json_extract(rec, '$.digest') FROM newer WHERE json_extract(rec, '$.digest') IS NOT NULL)`,
+		`DELETE FROM smaller WHERE ?1 > 0 AND image_id NOT IN (SELECT image_id FROM container)`,
+		`DELETE FROM scan WHERE ?1 > 0 AND image_id LIKE 'smaller:%' AND image_id NOT IN (SELECT 'smaller:' || json_extract(rec, '$.digest') FROM smaller WHERE json_extract(rec, '$.digest') IS NOT NULL)`,
 		`DELETE FROM testrun WHERE ?1 > 0 AND image_id NOT IN (SELECT image_id FROM scan)`,
 		`DELETE FROM image WHERE ?1 > 0 AND id NOT IN (SELECT image_id FROM container UNION SELECT prev_image FROM container)`,
 	} {
