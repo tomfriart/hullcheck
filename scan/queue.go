@@ -216,6 +216,9 @@ func (s *Scanner) scan(imageID string, names []string, why string, prio int) {
 	if _, known, _ := s.s.Newer(imageID); !known {
 		s.add(Job{Kind: "newer", ImageID: imageID, Names: names, Why: "look for a newer image", prio: prioNewer})
 	}
+	if _, known, _ := s.s.Smaller(imageID); !known && prio == prioAsked { // otherwise with the next daily check
+		s.add(Job{Kind: "smaller", ImageID: imageID, Names: names, Why: "look for a smaller edition", prio: prioSmaller})
+	}
 }
 
 // images returns the images in use, each with its containers.

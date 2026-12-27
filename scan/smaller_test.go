@@ -208,3 +208,23 @@ func TestSmallerGoesLast(t *testing.T) {
 		t.Errorf("%v %v", err, w.kept)
 	}
 }
+
+// "Scan again" also looks for a smaller edition when that was not done yet; the first scan of everything does not.
+func TestAskedScanLooksForSmaller(t *testing.T) {
+	w := &world{cs: []model.Container{ctr("a", "img1")}, match: func(string) ([]model.Finding, error) { return found(40, "high", false), nil }}
+	s, _, ctx := setup(t, w, nil)
+	s.Start(ctx)
+	eventually(t, "first scan", func() bool { return w.did("ask a:latest") == 1 && idle(s)() })
+	if w.did("ask a:alpine") != 0 {
+		t.Errorf("the first scan does more than it has to: %v", w.log)
+	}
+	if err := s.ScanContainer("a"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "looked for", func() bool { return w.did("ask a:alpine") == 1 && idle(s)() })
+	s.ScanContainer("a")
+	eventually(t, "scanned again", func() bool { return w.did("read") == 3 && idle(s)() })
+	if w.did("ask a:alpine") != 1 {
+		t.Errorf("asked every time: %v", w.log)
+	}
+}
