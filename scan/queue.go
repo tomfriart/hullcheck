@@ -560,12 +560,12 @@ func (s *Scanner) matchAgain(ctx context.Context, j *Job) error {
 		return err
 	}
 	set, _ := s.s.Settings()
-	was, exploited := model.Distinct(old), map[string]bool{}
+	was, exploited := model.Distinct(model.Sure(old)), map[string]bool{}
 	for _, f := range fs {
 		exploited[f.ID] = exploited[f.ID] || f.Exploited
 	}
 	var fresh []string
-	for id, sev := range model.Distinct(fs) {
+	for id, sev := range model.Distinct(model.Sure(fs)) {
 		if _, known := was[id]; !known && Counts(sev, exploited[id], set.Lowest) {
 			fresh = append(fresh, id)
 		}
@@ -584,7 +584,7 @@ func (s *Scanner) matchAgain(ctx context.Context, j *Job) error {
 // summary is "2 critical, 36 high, 62 medium".
 func summary(fs []model.Finding) string {
 	n := map[string]int{}
-	for _, sev := range model.Distinct(fs) {
+	for _, sev := range model.Distinct(model.Sure(fs)) {
 		n[sev]++
 	}
 	var p []string

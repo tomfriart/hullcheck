@@ -81,7 +81,7 @@ func (s *Scanner) smaller(ctx context.Context, j *Job) error {
 		return err
 	}
 	sc, _, err := s.s.Scan(j.ImageID)
-	if err != nil {
+	if err != nil || sc.State != "done" { // tomorrow, when it can be compared
 		return err
 	}
 	last, _, err := s.s.Smaller(j.ImageID)
@@ -107,7 +107,7 @@ func (s *Scanner) smaller(ctx context.Context, j *Job) error {
 	if err != nil {
 		return err
 	}
-	if sc.State != "done" || len(img.RepoDigests) == 0 || len(names) == 0 || left < worthIt {
+	if len(img.RepoDigests) == 0 || len(names) == 0 || left < worthIt {
 		return s.s.SaveSmaller(n)
 	}
 	for _, ref := range names {

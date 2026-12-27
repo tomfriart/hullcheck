@@ -383,6 +383,19 @@ func TestDailyOpensNoImage(t *testing.T) {
 	}
 }
 
+func TestHistoryLeavesOutFalseAlarms(t *testing.T) {
+	fs := join(found(2, "critical", false), past(found(3, "high", false)))
+	w := &world{match: func(id string) ([]model.Finding, error) { return fs, nil }}
+	_, st := daily(t, w)
+	ev, _ := st.Events(10)
+	if !slices.ContainsFunc(ev, func(e model.Event) bool { return strings.HasPrefix(e.Text, "2 new: CVE-critical-0") }) {
+		t.Errorf("%v", ev)
+	}
+	if s := summary(fs); s != "2 critical" {
+		t.Error(s)
+	}
+}
+
 func TestUpdateFails(t *testing.T) {
 	w := &world{update: func() (time.Time, error) { return time.Time{}, errors.New("no internet") }}
 	s, st := daily(t, w)

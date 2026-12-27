@@ -157,6 +157,20 @@ type Disk struct {
 	Fast   bool   `json:"fast,omitempty"`   // an SSD
 }
 
+// Doubtful tells whether a finding is probably a false alarm. One that is used
+// in attacks never is.
+func (f Finding) Doubtful() bool { return f.Past != "" && !f.Exploited }
+
+// Sure returns the findings that are probably not false alarms.
+func Sure(fs []Finding) (out []Finding) {
+	for _, f := range fs {
+		if !f.Doubtful() {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Distinct returns the different vulnerabilities, each with its highest severity.
 func Distinct(fs []Finding) map[string]string {
 	out := map[string]string{}

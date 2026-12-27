@@ -177,6 +177,18 @@ func TestSmallerKeepsWhatItKnows(t *testing.T) {
 	}
 }
 
+// One day without a good scan says nothing about the smaller edition.
+func TestSmallerSurvivesABadScan(t *testing.T) {
+	now := time.Now()
+	_, st, look := smallerWorld(t, "web:1", &now, map[string]int{"web:1-alpine": 2}, nil)
+	look()
+	now = now.AddDate(0, 0, 8)
+	st.SaveState("img1", "incomplete", "no rpm")
+	if n := look(); n.Ref != "web:1-alpine" || now.Sub(n.At) < 24*time.Hour {
+		t.Errorf("%+v", n)
+	}
+}
+
 // It needs to know what an update leaves, so it goes last, and it must never wait for a job that waits for it.
 func TestSmallerGoesLast(t *testing.T) {
 	w := &world{match: func(id string) ([]model.Finding, error) { return found(40, "high", false), nil }}

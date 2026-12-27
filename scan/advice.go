@@ -124,13 +124,10 @@ func Judge(in Input) Verdict {
 		exploited[f.ID] = exploited[f.ID] || f.Exploited
 		likely[f.ID] = likely[f.ID] || f.EPSS >= LikelyFrom
 		fixed[f.ID] = fixed[f.ID] || f.FixState == "fixed"
-		sure[f.ID] = sure[f.ID] || f.Past == "" || f.Exploited
+		sure[f.ID] = sure[f.ID] || !f.Doubtful()
 	}
 	v.Accepted = len(accepted)
-	still := map[string]bool{}
-	for _, f := range in.NewerFindings {
-		still[f.ID] = still[f.ID] || f.Past == "" || f.Exploited
-	}
+	newer := model.Distinct(model.Sure(in.NewerFindings))
 	years := 0
 	if in.Created.Year() >= 2013 { // Docker's first year; some images carry no real date
 		years = int(in.Now.Sub(in.Created).Hours() / 24 / 365)
@@ -159,8 +156,9 @@ func Judge(in Input) Verdict {
 			v.Likely++
 		}
 		g := None
+		_, still := newer[id]
 		switch {
-		case in.Newer == "scanned" && !still[id]:
+		case in.Newer == "scanned" && !still:
 			g = Now
 			v.Fixes++
 		case other && fixed[id]:

@@ -91,7 +91,7 @@ func (s *Scanner) scanNewer(ctx context.Context, j *Job, img model.Image, ref, d
 		return err
 	}
 	if !set.NewerImages || !slices.ContainsFunc(fs, func(f model.Finding) bool {
-		return Counts(f.Severity, f.Exploited, set.Lowest) && (f.Past == "" || f.Exploited)
+		return Counts(f.Severity, f.Exploited, set.Lowest) && !f.Doubtful()
 	}) {
 		return errNothingToFix
 	}

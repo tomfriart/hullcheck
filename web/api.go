@@ -206,7 +206,7 @@ func (s *server) container(w http.ResponseWriter, r *http.Request) {
 			oops(w, err)
 			return
 		}
-		newer = model.Distinct(slices.DeleteFunc(fs, func(f model.Finding) bool { return f.Past != "" && !f.Exploited }))
+		newer = model.Distinct(model.Sure(fs))
 	}
 	for _, it := range group(x.Findings, newer, x.Newer.State == "scanned") {
 		it.Group = x.Verdict.Of[it.ID]
