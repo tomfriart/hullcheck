@@ -67,7 +67,7 @@ func flows(c *chrome, w, port int) {
 			"tap [data-feature=doubts]", "see details[open] .c-fix~Fixed in 3.0.4, this is 3.6.5", "is !document.querySelector('details[open] [data-feature=accept]')")
 		step("keep an eye on", u+"/container/media", "see .advice~Keep an eye on it", "see h3~Keep an eye on")
 		step("smaller edition", u+"/container/cache", "see section~example/kv:7-alpine", "see section~backup", "tap [data-feature=back]", "tap [data-feature=show-all]", "see tr~A smaller edition has 3")
-		step("use not known", u+"/container/old-database", "see .c-use~Use not known", "is ![...document.querySelectorAll('.c-use')].some(e=>/Not seen/.test(e.textContent))")
+		step("use not known", u+"/container/old-database", "see .c-use~Use not known", "see h3~Fix now, by replacing the image", "is ![...document.querySelectorAll('.c-fix')].some(e=>/not in an image/.test(e.textContent))", "is ![...document.querySelectorAll('.c-use')].some(e=>/Not seen/.test(e.textContent))")
 		step("more findings", u+"/container/old-database", "tap [data-feature=show-all]", "is document.querySelectorAll('tbody tr').length > 50")
 		step("settings", u+"/settings", "tap [data-feature=keep-free] label~20 GB", "tap [data-feature=stopped]", "tap [data-feature=smaller]", "tap [data-feature=skip-test]", "see dialog[open]", "type dialog [data-feature=find-container] <- wiki", "tap dialog label~wiki", "tap dialog button~Done",
 			"see main~wiki", "tap [data-feature=save]", "see .toast~Saved", "reload", "is document.querySelector('[data-feature=keep-free] input:checked').value==='20'", "see main~wiki", "is !document.querySelector('[data-feature=stopped]').checked", "is !document.querySelector('[data-feature=smaller]').checked")

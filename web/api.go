@@ -170,6 +170,9 @@ func group(fs []model.Finding, newer map[string]string, scanned bool) []Item {
 		if a.Exploited != b.Exploited {
 			return a.Exploited
 		}
+		if x, y := a.EPSS >= scan.LikelyFrom, b.EPSS >= scan.LikelyFrom; x != y {
+			return x
+		}
 		if x, y := model.Rank(a.Severity), model.Rank(b.Severity); x != y {
 			return x > y
 		}

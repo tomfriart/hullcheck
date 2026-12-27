@@ -350,7 +350,7 @@ function nowWhat(d) {
 
 function fixText(f, local) {
   const fixed = [...new Set(f.packages.map(p => p.fixed).filter(Boolean))].slice(0, 2).join(" or ");
-  return { newer: "In the newer image", made: (fixed ? "Fixed in " + fixed : "Fixed") + (local ? ", rebuild to get it" : ", not in an image yet"), never: "Will not be fixed", none: "Not released yet" }[f.fix];
+  return { newer: "In the newer image", made: (fixed ? "Fixed in " + fixed : "Fixed") + (local ? ", rebuild to get it" : f.group === "now" ? "" : ", not in an image yet"), never: "Will not be fixed", none: "Not released yet" }[f.fix];
 }
 const where = id => /^CVE-/.test(id) ? "https://nvd.nist.gov/vuln/detail/" + seg(id) : /^GHSA-/.test(id) ? "https://github.com/advisories/" + seg(id) : "https://osv.dev/vulnerability/" + seg(id);
 
@@ -380,7 +380,7 @@ function part(d, l, key, label) {
 
 const by = { Update: ", by updating", Rebuild: ", by building it again", Replace: ", by replacing the image" };
 const sections = d => [
-  ["now", "Fix now" + (by[d.verdict.action] || ""), d.newer.state === "scanned" ? "The newer image does not have these." : "There is a version without these."],
+  ["now", "Fix now" + (by[d.verdict.action] || ""), d.newer.state === "scanned" ? "The newer image does not have these." : "The makers fixed these, so a newer version should not have them."],
   ["risk", "Attacks are likely", "There is no image with a fix for you yet."],
   ["watch", "Keep an eye on", "Critical, and this container can be reached from the internet. There is no fix for you yet, and no sign of attacks."],
   ["later", "Waiting for a new image", "Fixed by the makers, but not in an image you can update to."]];

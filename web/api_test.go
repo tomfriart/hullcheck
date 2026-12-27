@@ -412,6 +412,9 @@ func TestGroupsOnThePage(t *testing.T) {
 	if !maps.Equal(got, want) {
 		t.Errorf("%v", got)
 	}
+	if d.Findings[0].ID != "CVE-4-2" {
+		t.Errorf("likely attacks do not come first: %v", d.Findings[0])
+	}
 	if d.InUse != 0 || d.Verdict.Doubt != 1 || d.Change.Now.Total != 3 || d.Change.New != 3 {
 		t.Errorf("a false alarm is counted: %+v %+v", d, d.Change)
 	}
