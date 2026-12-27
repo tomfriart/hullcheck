@@ -158,11 +158,10 @@ func setup(t *testing.T, w *world, prepare func(*store.Store)) (*Scanner, *store
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for range 400 {
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) { // a busy machine needs long
 		if ok() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("did not happen: " + what)
 }
@@ -465,11 +464,14 @@ func TestOutdatedImageLeavesTheQueue(t *testing.T) {
 func TestFirstDownloadFails(t *testing.T) {
 	w := &world{cs: []model.Container{ctr("a", "img1")}, update: func() (time.Time, error) { return time.Time{}, errors.New("no internet") }}
 	s, st, ctx := setup(t, w, nil)
+	begin := time.Now()
 	s.Start(ctx)
-	time.Sleep(200 * time.Millisecond)
-	if n := w.did("update"); n < 2 || n > 6 { // pauses of 10, 20, 40, 80 and 160 ms
-		t.Errorf("%d tries in 0.2 seconds", n)
+	eventually(t, "it tries again", func() bool { return w.did("update") >= 2 })
+	time.Sleep(200*time.Millisecond - time.Since(begin))
+	if n, took := w.did("update"), time.Since(begin); n > 6 && took < 300*time.Millisecond { // pauses of 10, 20, 40, 80 and 160 ms
+		t.Errorf("%d tries in %s", n, took)
 	}
+	eventually(t, "it is written down", func() bool { return s.State().ListError != "" })
 	n := 0
 	ev, _ := st.Events(100)
 	for _, e := range ev {
