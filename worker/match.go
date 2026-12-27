@@ -175,5 +175,8 @@ func match(ctx context.Context, id string, loaded []string) (any, error) {
 	if fs == nil {
 		fs = []model.Finding{}
 	}
+	if err := doubt(work+"/db/6/vulnerability.db", fs); err != nil { // the findings are complete without it
+		fmt.Fprintln(os.Stderr, "false alarms could not be told apart:", err)
+	}
 	return fs, nil
 }

@@ -16,6 +16,7 @@ type Finding struct {
 	Exploited  bool     `json:"exploited,omitempty"`
 	InUse      bool     `json:"inUse,omitempty"`
 	EPSS       float64  `json:"epss,omitempty"`
+	Past       string   `json:"past,omitempty"` // probably a false alarm: fixed in this version, and the package is newer
 }
 
 // Rank orders severities: critical 5, high 4, medium 3, unrated 2, low 1.

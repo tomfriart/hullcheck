@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -72,6 +73,9 @@ func (c *Crew) run(ctx context.Context, limit time.Duration, s dock.Spec, in io.
 		return fmt.Errorf("the worker ended with code %d", r.Exit)
 	case r.Exit != 0:
 		return errors.New(why)
+	}
+	if why != "" {
+		log.Print(s.Cmd[1], ": ", why)
 	}
 	if answer == nil {
 		return nil

@@ -90,7 +90,7 @@ func (s *Scanner) scanNewer(ctx context.Context, j *Job, img model.Image, ref, d
 	if err != nil {
 		return err
 	}
-	if !set.NewerImages || !slices.ContainsFunc(fs, func(f model.Finding) bool { return Counts(f.Severity, f.Exploited, set.Lowest) }) {
+	if !set.NewerImages || !slices.ContainsFunc(fs, func(f model.Finding) bool { return Counts(f.Severity, f.Exploited, set.Lowest) && (f.Past == "" || f.Exploited) }) {
 		return errNothingToFix
 	}
 	id := newerID(digest)
