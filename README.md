@@ -25,13 +25,23 @@ It never updates, stops or changes your own containers. It tells; you decide.
 
 ## What it does
 
-- **Says what to do, not only what is wrong.** Every container gets one of four
-  answers: *Update* (a newer image exists, and how many findings it fixes),
-  *Wait* (there is no newer image yet), *Replace* (nobody refreshes this version
-  any more) or *Rebuild* (you built the image yourself).
-- **Sorts by urgency.** *Urgent* is a vulnerability known to be used in attacks, a
-  critical one you can do something about, or a critical one in a container that
-  can be reached from the internet. The rest can wait.
+- **Says what to do, not only what is wrong.** Every container gets one answer:
+  *Update* (a newer image exists, and how many findings it fixes), *Replace*
+  (nobody refreshes this version any more), *Rebuild* (you built the image
+  yourself), *Protect* (attacks are likely and there is no newer image yet), *Keep
+  an eye on it* or *Wait*.
+- **Sorts findings by what you can do about them.** Most vulnerabilities in an
+  image never get a fix. Those are folded away as long as there is no sign of
+  attacks, and move up by themselves when a fix comes out or attacks become likely.
+- **Keeps *urgent* for what is urgent**: a vulnerability that is used in attacks or
+  likely to be, an update that fixes a critical or high one, or an old or
+  home-made image with a critical one that has a fix. The rest can wait.
+- **Shows the chance of attack** of every finding, as estimated by
+  [EPSS](https://www.first.org/epss/) for the next 30 days.
+- **Sets false alarms apart**, when a list says a package is vulnerable although the
+  installed version is newer than the one that fixed it.
+- **Suggests a smaller edition** of an image, such as `redis:alpine`, when that has
+  at most half of the findings.
 - **Scans a newer image before you update.** It is unpacked in a folder you
   choose, compared, and deleted.
 - **Notices new images.** A container that moves to a new image is scanned within
@@ -42,15 +52,15 @@ It never updates, stops or changes your own containers. It tells; you decide.
 - **Watches your disks.** Scans wait when a disk would drop below the free space
   you want to keep.
 - **Sends Discord messages**, if you want: urgent ones at once, the rest as one
-  summary a day.
+  summary a day, and only about what you can do something about.
 - **Works on a phone.** Every feature is there on a small screen too.
 
 ## Pictures
 
 All containers and numbers in these pictures are invented.
 
-**One container**: what to do, what a new image changed, every finding with its
-fix, and whether the vulnerable part was seen in use. (Colour mode: Dark)
+**One container**: what to do, what a new image changed, the findings sorted by what
+you can do about them, the chance of attack, and whether the vulnerable part was seen in use. (Colour mode: Dark)
 
 ![A container page with its findings and the result of the sealed test run](docs/container.png)
 
@@ -79,7 +89,8 @@ in use. The copy gets:
 
 Many programs stop at once without their settings. That is fine: the scan itself
 does not need the test run. That is also why a part that was not seen is called
-"not seen in use", never "not in use". You can switch the test run off, for
+"not seen in use", never "not in use", and "use not known" when the copy stopped
+too soon to tell. You can switch the test run off, for
 everything or for some containers.
 
 You can look at it first, with invented containers and without access to Docker:
@@ -166,7 +177,7 @@ What it does to limit the risk:
 - Requests from other websites and unknown host names are refused.
 
 What leaves your server: questions to the registries of your images ("is there
-a newer one?"), the download of the vulnerability list, and Discord messages if
+a newer one?", "is there a smaller edition?"), the download of the vulnerability list, and Discord messages if
 you set them up. There is no tracking.
 
 ## What it cannot do
@@ -175,13 +186,15 @@ you set them up. There is no tracking.
   that was compiled into an image by hand can be missed.
 - A finding says that a vulnerable version is present, not that it can be abused
   in your setup.
+- The chance of attack is an estimate for all servers in the world together. It
+  does not know yours. A finding without a sign of attacks is not proven safe.
 - If a scanner skips the packages of an image, hullcheck says the image could not
   be read fully. It does not call it fine.
 
 ## Settings
 
 Everything is on the Settings page: when to check, how many scans at once, the test
-run, the lowest severity to show, how long accepted findings stay hidden, which
+run, smaller editions, the lowest severity to show, how long accepted findings stay hidden, which
 containers can be reached from the internet, Discord, and a password.
 
 A few things are set in `docker-compose.yml`:

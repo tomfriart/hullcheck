@@ -20,11 +20,23 @@ func TestDemoShowsEverything(t *testing.T) {
 	seen := map[string]bool{}
 	for _, r := range rows {
 		seen[r.Verdict.Level], seen[r.Verdict.Action] = true, true
+		for g := range r.Verdict.Groups {
+			seen["group "+g] = true
+		}
+		if r.Smaller != nil {
+			seen["smaller"] = true
+		}
+		if r.Verdict.Likely > 0 {
+			seen["likely"] = true
+		}
+		if r.Verdict.Exploited > 0 {
+			seen["exploited"] = true
+		}
 		if r.Run != nil {
 			seen[r.Run.Outcome] = true
 		}
 	}
-	for _, w := range []string{"urgent", "can wait", "fine", "unknown", "Update", "Wait", "Replace", "Rebuild", "ran", "stopped_early", "wrote_too_much"} {
+	for _, w := range []string{"urgent", "can wait", "fine", "unknown", "Update", "Wait", "Replace", "Rebuild", "Protect", "Keep an eye on it", "group now", "group risk", "group watch", "group later", "group none", "group doubt", "smaller", "likely", "exploited", "ran", "stopped_early", "wrote_too_much"} {
 		if !seen[w] {
 			t.Errorf("no example of %q", w)
 		}

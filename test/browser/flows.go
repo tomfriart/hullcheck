@@ -63,9 +63,14 @@ func flows(c *chrome, w, port int) {
 		step("scan", u+"/", "tap [data-feature=scan-all]", "see .toast", "tap nav [data-feature=queue]", "see h1~Scan queue", "see main~everything")
 		step("scan one", u+"/container/media", "tap [data-feature=scan-again]", "see .toast~media")
 		step("accept", u+"/container/media", "see h2~12 findings", "tap [data-feature=accept]", "see .toast~Accepted", "see h2~11 findings", "tap [data-feature=accepted]", "tap [data-feature=show-again]", "see h2~12 findings")
+		step("folded away", u+"/container/cloud", "see h3~Fix now, by updating", "is !document.querySelector('details[open]')", "tap [data-feature=no-fix]", "see details[open] .c-use~%", "wait", "see details[open]", "tap [data-feature=no-fix]",
+			"tap [data-feature=doubts]", "see details[open] .c-fix~Fixed in 3.0.4, this is 3.6.5", "is !document.querySelector('details[open] [data-feature=accept]')")
+		step("keep an eye on", u+"/container/media", "see .advice~Keep an eye on it", "see h3~Keep an eye on")
+		step("smaller edition", u+"/container/cache", "see section~example/kv:7-alpine", "see section~backup", "tap [data-feature=back]", "tap [data-feature=show-all]", "see tr~A smaller edition has 3")
+		step("use not known", u+"/container/old-database", "see .c-use~Use not known", "is ![...document.querySelectorAll('.c-use')].some(e=>/Not seen/.test(e.textContent))")
 		step("more findings", u+"/container/old-database", "tap [data-feature=show-all]", "is document.querySelectorAll('tbody tr').length > 50")
-		step("settings", u+"/settings", "tap [data-feature=keep-free] label~20 GB", "tap [data-feature=stopped]", "tap [data-feature=skip-test]", "see dialog[open]", "type dialog [data-feature=find-container] <- wiki", "tap dialog label~wiki", "tap dialog button~Done",
-			"see main~wiki", "tap [data-feature=save]", "see .toast~Saved", "reload", "is document.querySelector('[data-feature=keep-free] input:checked').value==='20'", "see main~wiki", "is !document.querySelector('[data-feature=stopped]').checked")
+		step("settings", u+"/settings", "tap [data-feature=keep-free] label~20 GB", "tap [data-feature=stopped]", "tap [data-feature=smaller]", "tap [data-feature=skip-test]", "see dialog[open]", "type dialog [data-feature=find-container] <- wiki", "tap dialog label~wiki", "tap dialog button~Done",
+			"see main~wiki", "tap [data-feature=save]", "see .toast~Saved", "reload", "is document.querySelector('[data-feature=keep-free] input:checked').value==='20'", "see main~wiki", "is !document.querySelector('[data-feature=stopped]').checked", "is !document.querySelector('[data-feature=smaller]').checked")
 		step("unsaved", u+"/settings", "tap [data-feature=keep-free] label~5 GB", "tap nav [data-feature=history]", "see dialog[open]", "tap dialog button~Stay", "see h1~Settings", "tap nav [data-feature=history]", "tap dialog button~Leave", "see h1~History")
 		step("work folder", u+"/settings", "tap [data-feature=work-folder]", "see dialog[open]", "tap dialog label~/mnt/usb", "is document.querySelector('[data-feature=folder-path]').value==='/mnt/usb/hullcheck'",
 			"type [data-feature=folder-path] <- /mnt/usb/photos", "tap dialog [data-feature=use-folder]", "see dialog .error~other files", "type [data-feature=folder-path] <- /mnt/usb/scan", "tap dialog [data-feature=use-folder]", "is !document.querySelector('dialog[open]')", "see main~/mnt/usb/scan",
@@ -84,7 +89,7 @@ func flows(c *chrome, w, port int) {
 		step("history", u+"/history", "tap a~cloud", "see h1~cloud")
 		step("copy that never started", u+"/container/metrics", "see .deep~no command specified", "is !document.querySelector('.deep .chip')", "is !/No ports|Ran /.test(document.querySelector('.deep').textContent)")
 		step("copy nobody saw", u+"/container/git", "see .deep~Not seen", "is !document.querySelector('.deep .chip')", "is !/No ports/.test(document.querySelector('.deep').textContent)")
-		step("urgent without an update", u+"/container/chat", "see section~limit who can reach it", "is !document.body.textContent.includes('nothing to do')")
+		step("urgent without an update", u+"/container/chat", "see .advice~Protect", "see section~limit who can reach it", "see h3~Attacks are likely", "see .c-use~42%", "is !document.body.textContent.includes('nothing to do')")
 		step("what is next", u+"/", "see .next~It got a new image")
 		step("copies on the overview", u+"/", "tap [data-feature=show-all]", "see tr~Not started", "is ![...document.querySelectorAll('tr')].some(r=>/^(git|metrics)\b/.test(r.textContent)&&/root|no ports/.test(r.textContent))")
 		f := start("first", port+1)

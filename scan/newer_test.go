@@ -174,3 +174,15 @@ func TestPinned(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewSaysProtect(t *testing.T) {
+	for state, want := range map[string]string{"none": "Protect", "available": "Wait"} { // the newer image is about to be read
+		_, st, _ := newerWorld(t, &world{}, "web:1", []string{"web@sha256:d1"}, func(st *store.Store) {
+			st.SaveScan(model.Scan{ImageID: "img1", State: "done", At: time.Now()}, with(found(1, "high", false), "", 0.5))
+			st.SaveNewer(model.Newer{ImageID: "img1", State: state})
+		})
+		if rows, _ := Rows(st, time.Now()); rows[0].Verdict.Action != want || rows[0].Verdict.Level != "urgent" {
+			t.Errorf("%s: %+v", state, rows[0].Verdict)
+		}
+	}
+}

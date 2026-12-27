@@ -78,7 +78,7 @@ func findings(seed, critical, high, medium, low int, fixed bool) (out []model.Fi
 	}{{"critical", critical}, {"high", high}, {"medium", medium}, {"low", low}} {
 		for i := range x.n {
 			f := model.Finding{ID: fmt.Sprintf("CVE-0000-%04d", seed*100+n), Severity: x.sev, Package: pk[(seed+n)%len(pk)], Version: fmt.Sprintf("1.%d.%d", seed, i), Type: "deb",
-				InUse: n%3 == 0, EPSS: float64(n%10) / 40, FixState: "fixed", FixVersion: "9.9"}
+				InUse: n%3 == 0, EPSS: float64(n%8) / 300, FixState: "fixed", FixVersion: "9.9"}
 			if !fixed || n%4 == 3 {
 				f.FixState, f.FixVersion = []string{"not-fixed", "wont-fix"}[n%2], ""
 			}
@@ -103,7 +103,7 @@ func New(state string) (web.Deps, error) {
 	e := &engine{st: st, state: state}
 	now := time.Now()
 	g := model.Defaults()
-	g.Exposed = []string{"cloud", "chat"}
+	g.Exposed = []string{"cloud", "chat", "media"}
 	if state != "first" {
 		g.WorkFolder = "/mnt/fast/hullcheck"
 	}
@@ -123,14 +123,14 @@ func New(state string) (web.Deps, error) {
 	list := []c{
 		{"old-database", "example/sql:8.1", 9, 41, 60, 12, "none", [3]int{}, 1100, "stopped_early", "999", "[ERROR] Database is not set up and no password was given", nil, "done"},
 		{"cloud", "example/cloud:latest", 1, 4, 8, 3, "scanned", [3]int{1, 1, 2}, 20, "ran", "0", "", []int{80, 443}, "done"},
-		{"chat", "example/chat-server:latest", 2, 14, 22, 9, "available", [3]int{}, 45, "ran", "991", "", []int{8008}, "done"},
+		{"chat", "example/chat-server:latest", 2, 14, 22, 9, "none", [3]int{}, 45, "ran", "991", "", []int{8008}, "done"},
 		{"photos", "example/photos:v2", 1, 7, 12, 30, "scanned", [3]int{}, 60, "ran", "0", "", []int{2283}, "done"},
 		{"homegrown", "homegrown:local", 1, 2, 6, 2, "local", [3]int{}, 90, "ran", "1000", "", []int{8080}, "done"},
 		{"broken-image", "example/broken:latest", 0, 0, 0, 0, "none", [3]int{}, 30, "", "", "", nil, "incomplete"},
 		{"wiki", "example/wiki:23", 0, 4, 11, 5, "scanned", [3]int{0, 2, 4}, 100, "ran", "0", "", []int{80}, "done"},
-		{"cache", "example/kv:7-alpine", 2, 5, 9, 1, "none", [3]int{}, 25, "ran", "999", "", []int{6379}, "done"},
+		{"cache", "example/kv:7", 2, 5, 9, 1, "none", [3]int{}, 25, "ran", "999", "", []int{6379}, "done"},
 		{"a-container-with-quite-a-long-name-for-small-screens", "registry.example.org:5000/some/deeply/nested/image-name:2026.12.1", 0, 2, 5, 0, "unknown", [3]int{}, 12, "wrote_too_much", "0", "", nil, "done"},
-		{"media", "example/media:latest", 0, 1, 11, 4, "none", [3]int{}, 14, "ran", "0", "", []int{8096}, "done"},
+		{"media", "example/media:latest", 1, 0, 11, 4, "none", [3]int{}, 14, "ran", "0", "", []int{8096}, "done"},
 		{"dns", "example/dns:latest", 0, 0, 0, 2, "none", [3]int{}, 9, "ran", "0", "", []int{53, 3000}, "done"},
 		{"notes", "example/notes:3", 0, 0, 0, 0, "available", [3]int{}, 40, "ran", "1000", "", []int{4000}, "done"},
 		{"git", "example/git:1.22", 0, 0, 0, 0, "none", [3]int{}, 15, "stopped_early", "", "", nil, "done"},
@@ -163,11 +163,23 @@ func New(state string) (web.Deps, error) {
 			digests = nil
 		}
 		st.SaveImage(model.Image{ID: id, Ref: x.ref, Size: int64(80+i*97) * 1e6, Created: now.AddDate(0, 0, -x.age), RepoDigests: digests})
-		fs := findings(i, x.cr, x.hi, x.me, x.lo, x.newer != "none")
+		fs := findings(i, x.cr, x.hi, x.me, x.lo, x.name != "cache")
 		if x.name == "cache" || x.name == "old-database" {
 			fs[0].Exploited = x.name == "old-database"
 			fs[1].Aliases = []string{"CVE-0000-7001", "CVE-0000-7002"}
 			fs[1].ID = fmt.Sprintf("EXSA-0000-%04d", i)
+		}
+		if x.name == "chat" {
+			fs[2].EPSS = 0.42
+		}
+		if x.name == "cloud" { // a list that is behind, and a newer version
+			for n, sev := range []string{"critical", "high", "medium"} {
+				fs = append(fs, model.Finding{ID: fmt.Sprintf("CVE-0000-90%02d", n), Severity: sev, Package: "openssl", Version: "3.6.5-1", Type: "alpm", FixState: "not-fixed", Past: "3.0.4", EPSS: 0.3})
+			}
+		}
+		if x.name == "cache" {
+			st.SaveSmaller(model.Smaller{ImageID: id, Ref: x.ref + "-alpine", Digest: "sha256:small", At: now})
+			st.SaveScan(model.Scan{ImageID: "smaller:sha256:small", State: "done", At: now}, findings(50, 0, 1, 2, 0, true))
 		}
 		sc := model.Scan{ImageID: id, State: x.state, OS: "Example Linux 12", Packages: 60 + i*31, Types: map[string]int{"deb": 60}, At: now.Add(-time.Duration(8*60+i) * time.Minute)}
 		if x.state == "incomplete" {
@@ -178,7 +190,7 @@ func New(state string) (web.Deps, error) {
 		}
 		st.SaveScan(sc, fs)
 		if x.outcome != "" {
-			st.SaveTestRun(model.TestRun{ImageID: id, Outcome: x.outcome, User: x.user, Ports: x.ports, LastLine: x.lastLine, ExitCode: map[bool]int{true: 1}[x.outcome == "stopped_early"], Seconds: map[bool]int{true: 2, false: 60}[x.outcome == "stopped_early"], At: now})
+			st.SaveTestRun(model.TestRun{ImageID: id, Outcome: x.outcome, User: x.user, Ports: x.ports, LastLine: x.lastLine, ExitCode: map[bool]int{true: 1}[x.outcome == "stopped_early"], Seconds: map[bool]int{true: 2, false: 60}[x.outcome == "stopped_early"], At: now, Loaded: []string{"/usr/bin/" + x.name}})
 		}
 		n := model.Newer{ImageID: id, State: x.newer, At: now}
 		if x.newer == "scanned" {
@@ -186,7 +198,7 @@ func New(state string) (web.Deps, error) {
 			var still []model.Finding
 			for sev, keep := range map[string]int{"critical": x.left[0], "high": x.left[1], "medium": x.left[2]} {
 				for _, f := range fs {
-					if f.Severity == sev && keep > 0 {
+					if f.Severity == sev && (keep > 0 || x.name != "photos" && f.FixState != "fixed") {
 						still = append(still, f)
 						keep--
 					}

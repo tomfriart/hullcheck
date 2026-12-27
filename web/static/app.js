@@ -206,13 +206,14 @@ function notices(l) {
 
 const doing = { updating: () => ["Downloading the vulnerability list"], asking: n => ["Looking for a newer image of ", n], reading: n => ["Reading the image of ", n], testing: n => ["Testing a sealed copy of ", n],
   matching: n => ["Comparing ", n, " with the vulnerability list"], fetching: n => ["Fetching the newer image of ", n] };
-const jobs = { scan: n => ["Scan ", n], match: n => ["Compare ", n, " with the newest list"], newer: n => ["Look for a newer image of ", n], update: () => ["Refresh the vulnerability list"], clean: () => ["Clean up the work folder"] };
-const reasons = { "asked for": "You asked for it", "new image": "It got a new image", "look for a newer image": "", start: "After a start", "make room": "To make room" };
+const doingSmaller = { asking: n => ["Looking for a smaller edition of ", n], fetching: n => ["Fetching a smaller edition of ", n] };
+const jobs = { scan: n => ["Scan ", n], match: n => ["Compare ", n, " with the newest list"], newer: n => ["Look for a newer image of ", n], smaller: n => ["Look for a smaller edition of ", n], update: () => ["Refresh the vulnerability list"], clean: () => ["Clean up the work folder"] };
+const reasons = { "asked for": "You asked for it", "new image": "It got a new image", "look for a newer image": "", "look for a smaller edition": "", start: "After a start", "make room": "To make room" };
 const why = j => j.noRoom ? "Waits for free space" : reasons[j.why] ?? cap(j.why);
 const named = j => h("strong", null, names(j.names));
 
 function running(j) {
-  const text = (doing[j.step] || jobs[j.kind])(named(j));
+  const text = (j.kind === "smaller" && doingSmaller[j.step] || doing[j.step] || jobs[j.kind])(named(j));
   const left = real(j.until) ? Math.max(0, Math.round((new Date(j.until) - now()) / 1000)) : null;
   const done = left === null ? null : Math.round(100 - 100 * Math.min(1, left / (state.live.testSeconds || 60)));
   return h("div", { class: "now" },
@@ -225,7 +226,7 @@ function scanBar(l) {
   const next = l.waiting[0];
   return h("section", { class: "deep scan", "aria-label": "Scanning now" }, icon("box", "tile"), h("div", { class: "body" }, running(l.running[0]),
     (next || l.running[1]) && h("div", { class: "next" }, l.running[1] ? [h("strong", null, "Also: " + (names(l.running[1].names) || "the vulnerability list")), l.waiting.length ? l.waiting.length + " more waiting" : "nothing else is waiting"]
-      : [h("strong", null, "Next: " + (names(next.names) || "the vulnerability list")), next.kind === "newer" ? "Look for a newer image" : why(next)])));
+      : [h("strong", null, "Next: " + (names(next.names) || "the vulnerability list")), why(next) || cap(next.why)])));
 }
 
 function listAge(l) {
@@ -267,14 +268,16 @@ function strip(n) {
       h("span", { class: "segs", "aria-hidden": "true" }, bars(k, n[k])), h("span", { class: "label" }, h("strong", null, String(n[k])), h("span", null, text)))));
 }
 
-function found(r, lowest) {
-  const v = r.verdict;
+// the ones to do something about in colour, the rest in one quiet line
+const inWords = v => severities.filter(s => v[s] > 0).map(s => v[s] + " " + (s === "unrated" ? "without a rating" : s)).join(", ");
+function found(r) {
+  const v = r.verdict, a = v.act;
   if (v.level === "unknown") return h("div", { class: "chips" }, chip("", { waiting: "Waiting", scanning: "Scanning", incomplete: "Not read", failed: "Not read", noroom: "Waiting" }[r.scan.state] || "Waiting"));
   if (v.total === 0) return h("div", { class: "chips" }, chip("good", "Nothing found"));
-  const has = shown(lowest);
-  const one = s => has.includes(s) && v[s] > 0 ? chip(s, v[s] + " " + s) : h("span");
-  return h("div", { class: "found" }, one("critical"), one("high"), one("medium"), v.exploited > 0 && chip("critical full", v.exploited + " used in attacks"),
-    has.includes("unrated") && v.unrated > 0 && chip("full", v.unrated + " without a rating"), has.includes("low") && v.low > 0 && chip("full", v.low + " low"));
+  const one = s => a[s] > 0 ? chip(s, a[s] + " " + s) : h("span"), rest = v.total - a.total;
+  if (!a.total) return h("div", { class: "found" }, h("small", { class: "full" }, plural(rest, "finding") + ", nothing to do yet"));
+  return h("div", { class: "found" }, one("critical"), one("high"), one("medium"), v.exploited > 0 && chip("critical full", v.exploited + " used in attacks"), v.likely > 0 && chip("high full", v.likely + " likely to be attacked"),
+    a.unrated > 0 && chip("full", a.unrated + " without a rating"), a.low > 0 && chip("full", a.low + " low"), rest > 0 && h("small", { class: "full" }, rest + " more, nothing to do yet"));
 }
 
 function advice(r) {
@@ -282,14 +285,14 @@ function advice(r) {
   if (v.level === "unknown") return ["No result", v.reason];
   if (v.level === "fine") {
     const less = v.critical + v.high + v.medium + v.unrated + v.low;
-    return ["Nothing", [less && less + " less severe", v.accepted && v.accepted + " accepted"].filter(Boolean).join(", ")];
+    return ["Nothing", [less && less + " less severe", v.accepted && v.accepted + " accepted", v.doubt && plural(v.doubt, "false alarm")].filter(Boolean).join(", ")];
   }
   return [v.action, v.reason];
 }
 
 function toGo(jobs) {
-  const n = jobs.filter(j => j.kind === "newer").length, scans = jobs.filter(j => j.kind === "scan" || j.kind === "match").length;
-  return cap([scans && plural(scans, "scan"), n && plural(n, "check") + " for a newer image"].filter(Boolean).join(" and ") || plural(jobs.length, "job")) + " to go";
+  const n = jobs.filter(j => j.kind === "newer").length, m = jobs.filter(j => j.kind === "smaller").length, scans = jobs.filter(j => j.kind === "scan" || j.kind === "match").length;
+  return cap([scans && plural(scans, "scan"), n && plural(n, "check") + " for a newer image", m && plural(m, "check") + " for a smaller edition"].filter(Boolean).join(", ") || plural(jobs.length, "job")) + " to go";
 }
 
 const isRoot = u => u === "0" || u === "root";
@@ -304,12 +307,12 @@ function testRun(run) {
   return isRoot(run.user) ? ["amber", "Runs as root", portText(run.ports)] : ["green", "Normal user", portText(run.ports)];
 }
 
-function containerRow(r, lowest, busy) {
+function containerRow(r, busy) {
   const [what, reason] = advice(r), [dot, test, more] = testRun(r.run);
   return h("tr", { role: "row", "data-key": r.name },
     h("th", { role: "rowheader", scope: "row", class: "c-name" }, h("a", { class: "cover", href: "/container/" + seg(r.name), "data-feature": "open-container" }, r.name), r.exposed && [icon("globe", "globe"), h("span", { class: "vh" }, "Reachable from the internet")],
       h("small", { class: "ref" }, r.ref + (r.state !== "running" ? ", stopped" : "")), r.hits?.length > 0 && h("small", { class: "hit" }, "Has " + names(r.hits, 3))),
-    cell("c-found", found(r, lowest)), cell("c-do", h("strong", null, what), h("small", null, reason)),
+    cell("c-found", found(r)), cell("c-do", h("strong", null, what), h("small", null, reason), r.smaller && h("small", null, "A smaller edition has " + r.smaller.total)),
     cell("c-test", h("span", { class: "dot " + dot }), test, h("small", { class: "under" }, more)),
     cell("when", busy ? "Scanning now" : real(r.scan.at) ? [when(r.scan.at), h("small", null, ago(r.scan.at))] : "Not yet"));
 }
@@ -324,7 +327,7 @@ function overview(d) {
     notices(l), n.total > 0 && strip(n), scanBar(l),
     n.total === 0 ? !l?.dockerError && h("section", { class: "card empty" }, h("h2", null, "No containers yet"), h("p", null, "Containers on this server show up here by themselves, a few seconds after they start."))
       : h("section", { class: "card list", "aria-label": "Containers" },
-        rows.length ? table("boxes", "Containers", [column("25%", "Container"), column("28%", "Found"), column("18%", "What to do"), column("16%", "Test run"), column("13%", "Last scan")], (all ? rows : rows.slice(0, few)).map(r => containerRow(r, d.lowest, busy.has(r.name))))
+        rows.length ? table("boxes", "Containers", [column("25%", "Container"), column("28%", "Found"), column("18%", "What to do"), column("16%", "Test run"), column("13%", "Last scan")], (all ? rows : rows.slice(0, few)).map(r => containerRow(r, busy.has(r.name))))
           : h("div", { class: "empty" }, h("h2", null, "Nothing matches"), h("p", null, state.q ? "No container, image, package or CVE is called “" + state.q + "”." : "There is no container in this group any more.")),
         !all && h("button", { type: "button", class: "wide", "data-act": "all", "data-value": "rows", "data-feature": "show-all" }, "Show the other " + (rows.length - few)))];
 }
@@ -336,12 +339,13 @@ const actions = {
   Wait: "There is nothing to do yet. hullcheck looks for a newer image every day.",
   Replace: "Nobody seems to refresh this version any more. Look for a newer version, or for another image that does the same.",
   Rebuild: "This image was built on this server, so only you can refresh it: build it again on a newer base image.",
+  "Keep an eye on it": "It can be reached from the internet and has a critical vulnerability without a fix for you, but there is no sign that attackers use it. hullcheck looks for a newer image every day.",
 };
 
 function nowWhat(d) {
-  const v = d.verdict;
-  if (v.action !== "Wait" || v.level !== "urgent") return actions[v.action];
-  return "Until a newer image fixes this, " + (d.exposed ? "limit who can reach it from the internet" : "stop it if you can do without it") + ". hullcheck looks for one every day.";
+  const until = d.exposed ? "limit who can reach it from the internet" : "stop it if you can do without it";
+  if (d.verdict.action === "Protect") return "Attacks are likely, so until a newer image fixes this, " + until + ". hullcheck looks for one every day.";
+  return actions[d.verdict.action] + (d.verdict.groups.risk && d.verdict.action !== "Wait" ? " Some of what attackers use will still be in it, so " + until + "." : "");
 }
 
 function fixText(f, local) {
@@ -350,33 +354,50 @@ function fixText(f, local) {
 }
 const where = id => /^CVE-/.test(id) ? "https://nvd.nist.gov/vuln/detail/" + seg(id) : /^GHSA-/.test(id) ? "https://github.com/advisories/" + seg(id) : "https://osv.dev/vulnerability/" + seg(id);
 
+// the estimated chance that attackers use it in the next 30 days
+function chance(f) {
+  if (f.exploited) return chip("critical", "Used in attacks");
+  const n = Math.round(100 * (f.epss || 0)), text = !f.epss ? "not known" : f.epss < 0.01 ? "under 1%" : n + "%";
+  return [h("span", { class: "say" }, "Chance of attack: "), f.epss >= 0.1 ? chip("high", text) : h("span", { class: "cap" }, text)];
+}
+
 function findingRow(d, f, accepted) {
-  const use = !d.run || d.run.outcome === "skipped" ? ["", "Not tested"] : f.inUse ? ["amber", "In use"] : ["", "Not seen in use"], pk = names([...new Set(f.packages.map(p => p.name))], 2);
+  const use = !d.run || d.run.outcome === "skipped" ? ["", "Not tested"] : f.inUse ? ["amber", "In use"] : ["", d.seen ? "Not seen in use" : "Use not known"], pk = names([...new Set(f.packages.map(p => p.name))], 2);
   return h("tr", { role: "row", "data-key": f.id }, cell("c-sev", chip(f.severity, cap(f.severity))),
     h("th", { role: "rowheader", scope: "row", class: "c-id" }, h("a", { class: "cve", href: where(f.id), target: "_blank", rel: "noopener noreferrer", "data-feature": "read-more" }, f.id, h("span", { class: "vh" }, " (opens in a new tab)")),
-      h("small", null, pk), f.aliases?.length > 0 && h("small", null, "Covers " + names(f.aliases, 2)), f.exploited && chip("critical", "Used in attacks")),
-    cell("c-fix", fixText(f, d.local)), cell("c-use", h("span", { class: "dot " + use[0] }), use[1]),
-    cell("c-btn", accepted ? h("button", { type: "button", class: "pick", "data-act": "unaccept", "data-id": f.id, "data-feature": "show-again", "aria-label": "Show " + f.id + " again" }, "Show again")
+      h("small", null, pk), f.aliases?.length > 0 && h("small", null, "Covers " + names(f.aliases, 2))),
+    cell("c-fix", f.past ? "Fixed in " + f.past + ", this is " + f.packages[0].version : fixText(f, d.local)), cell("c-use", h("div", null, chance(f)), h("small", null, h("span", { class: "dot " + use[0] }), use[1])),
+    cell("c-btn", f.past ? "" : accepted ? h("button", { type: "button", class: "pick", "data-act": "unaccept", "data-id": f.id, "data-feature": "show-again", "aria-label": "Show " + f.id + " again" }, "Show again")
       : h("button", { type: "button", class: "pick", "data-act": "accept", "data-id": f.id, "data-feature": "accept", "aria-label": "Accept " + f.id }, "Accept")));
 }
 
-const findingTable = (d, l, label, accepted) => table("finds", label, [column("14%", "Severity"), column("25%", "Vulnerability"), column("22%", "Fix"), column("22%", "In use"), column("17%", h("span", { class: "vh" }, "Action"))], l.map(f => findingRow(d, f, accepted)));
+const findingTable = (d, l, label, accepted) => table("finds", label, [column("14%", "Severity"), column("25%", "Vulnerability"), column("22%", "Fix"), column("22%", "Chance of attack"), column("17%", h("span", { class: "vh" }, "Action"))], l.map(f => findingRow(d, f, accepted)));
 
 function part(d, l, key, label) {
   const few = 8, all = state.all[key] || l.length <= few + 1;
   return [findingTable(d, all ? l : l.slice(0, few), label), !all && h("button", { type: "button", class: "wide", "data-act": "all", "data-value": key, "data-feature": "show-all" }, "Show the other " + (l.length - few))];
 }
 
+const by = { Update: ", by updating", Rebuild: ", by building it again", Replace: ", by replacing the image" };
+const sections = d => [
+  ["now", "Fix now" + (by[d.verdict.action] || ""), d.newer.state === "scanned" ? "The newer image does not have these." : "There is a version without these."],
+  ["risk", "Attacks are likely", "There is no image with a fix for you yet."],
+  ["watch", "Keep an eye on", "Critical, and this container can be reached from the internet. There is no fix for you yet, and no sign of attacks."],
+  ["later", "Waiting for a new image", "Fixed by the makers, but not in an image you can update to."]];
+const folded = [
+  ["none", n => n + " without a fix, and no sign of attacks", "no-fix", "Nobody has a fix, and there is nothing you have to do. One moves up by itself when a fix comes out or attacks become likely."],
+  ["doubt", n => n === 1 ? "1 is probably a false alarm" : n + " are probably false alarms", "doubts", "The list names these, but the version in this image is newer than the one that fixed them. They are not counted."]];
+
 function findingsCard(d) {
-  const l = d.findings, count = s => l.filter(f => f.severity === s).length, open = f => f.fix === "none" || f.fix === "never";
-  const apart = d.noFixApart ? l.filter(open) : [], main = d.noFixApart ? l.filter(f => !open(f)) : l;
+  const l = d.findings, of = g => l.filter(f => f.group === g), sure = l.filter(f => f.group !== "doubt"), count = s => sure.filter(f => f.severity === s).length;
   return h("section", { class: "card list", "aria-label": "Findings" },
-    h("div", { class: "listhead" }, h("h2", null, l.length ? plural(l.length, "finding") : "Nothing found"), severities.filter(count).map(s => chip(s, count(s) + " " + (s === "unrated" ? "without a rating" : s)))),
-    !l.length && h("p", { class: "foot" }, d.below || d.accepted?.length ? "Nothing that needs your attention." : "No known vulnerabilities in " + plural(d.scan.packages, "package") + ". It is checked again every day."),
-    main.length > 0 && part(d, main, "fixable", "Findings"),
-    apart.length > 0 && [h("h3", { class: "apart" }, main.length ? apart.length + " without a fix" : "None of these has a fix"), part(d, apart, "open", "Findings without a fix")],
+    h("div", { class: "listhead" }, h("h2", null, sure.length ? plural(sure.length, "finding") : "Nothing found"), severities.filter(count).map(s => chip(s, count(s) + " " + (s === "unrated" ? "without a rating" : s)))),
+    !sure.length && h("p", { class: "foot" }, d.below || l.length || d.acceptedFindings.length ? "Nothing that needs your attention." : "No known vulnerabilities in " + plural(d.scan.packages, "package") + ". It is checked again every day."),
+    sections(d).map(([g, title, text]) => of(g).length > 0 && [h("div", { class: "apart", "data-key": "t-" + g }, h("h3", null, title + " ", chip("", String(of(g).length))), h("p", null, text)), part(d, of(g), g, title)]),
+    folded.map(([g, title, feature, text]) => of(g).length > 0 && h("details", { "data-key": g }, h("summary", { "data-feature": feature }, title(of(g).length)), h("p", { class: "about" }, text), part(d, of(g), g, title(of(g).length)))),
+    d.acceptedFindings.length > 0 && h("details", { "data-key": "accepted" }, h("summary", { "data-feature": "accepted" }, plural(d.acceptedFindings.length, "accepted finding")), findingTable(d, d.acceptedFindings, "Accepted findings", true)),
     d.below > 0 && h("p", { class: "foot" }, plural(d.below, "less severe one is", "less severe ones are") + " not shown. You can change that in Settings."),
-    d.acceptedFindings.length > 0 && h("details", { "data-key": "accepted" }, h("summary", { "data-feature": "accepted" }, plural(d.acceptedFindings.length, "accepted finding")), findingTable(d, d.acceptedFindings, "Accepted findings", true)));
+    l.length > 0 && h("p", { class: "foot" }, "The chance of attack is an estimate (EPSS) for the next 30 days, for all servers in the world together. It does not look at yours."));
 }
 
 function compare(label, v, most) {
@@ -393,13 +414,13 @@ function changeCard(d) {
 }
 
 function testCard(d) {
-  const r = d.run, f = (k, ...v) => h("div", { class: "f" }, h("dt", null, k), h("dd", null, v));
+  const r = d.run, v = d.verdict, f = (k, ...v) => h("div", { class: "f" }, h("dt", null, k), h("dd", null, v));
   const did = !r ? d.testOff ? "Switched off for this container" : "Not run yet" : { ran: "Ran " + plural(r.seconds, "second") + ", then removed", stopped_early: "Stopped by itself after " + plural(r.seconds, "second"), wrote_too_much: "Stopped, because it wrote too much", skipped: "Switched off for this container", not_started: "The copy could not be started" }[r.outcome];
   const ran = r && !["skipped", "not_started"].includes(r.outcome), seen = ran && !!r.user;
   return h("section", { class: "deep", "aria-label": "Sealed test run" }, h("div", { class: "test" }, icon("box", "tile"), h("div", null, h("h2", null, "Sealed test run"), h("p", null, did))),
     h("dl", null, ran && [f("Runs as", !seen ? "Not seen, it stopped too soon or could not be looked at" : isRoot(r.user) ? chip("medium", "root") : "A normal user (" + r.user + ")"), seen && f("Opened", !r.ports?.length ? "No ports" : (r.ports.length === 1 ? "Port " : "Ports ") + names(r.ports.map(String), 6)),
       r.outcome === "stopped_early" && f("Last words", r.lastLine || "It said nothing"), r.outcome === "stopped_early" && f("Why", "Many programs stop when they get no settings. The scan itself does not need the test run."),
-      seen && f("In use", d.findings.length ? d.inUse + " of the " + plural(d.findings.length, "finding") + (d.inUse === 1 ? " is" : " are") + " in parts that were running" : "Nothing to look for")],
+      seen && f("In use", !v.total ? "Nothing to look for" : !d.seen && !d.inUse ? "Not known, it stopped too soon" : (d.seen ? "" : "At least ") + d.inUse + " of the " + plural(v.total, "finding") + (d.inUse === 1 ? " is" : " are") + " in parts that were running")],
       r?.outcome === "not_started" && [f("Why", r.lastLine || "Docker gave no reason"), f("Scan", "It does not need the test run, so the findings are complete.")],
       f("Network", "None"), f("Your data", "A test copy gets no folders, passwords or settings")));
 }
@@ -415,6 +436,7 @@ function container(d) {
     unread && !["incomplete", "failed"].includes(s.state) && h("section", { class: "card empty" }, h("h2", null, v.reason), h("p", null, "The result shows up here by itself.")),
     !unread && s.state !== "done" && s.error && note("The last scan failed", cap(s.error) + ". Below is the result from before."),
     v.action && h("section", { class: "card advice", "aria-label": "What to do" }, h("h2", null, v.action), h("p", null, v.reason + ". " + nowWhat(d))),
+    d.smaller && h("section", { class: "card advice", "aria-label": "Smaller edition" }, h("h2", null, "There is a smaller edition"), h("p", null, h("strong", null, d.smaller.ref), " has " + (d.smaller.total ? plural(d.smaller.total, "finding") : "no findings") + ". This image keeps " + d.smaller.left + (v.fixes ? " after updating" : "") + ". The smaller one leaves out programs most people do not need. If this container keeps a database or other data, make a backup first and read how to move it: another edition can handle old data differently.")),
     changeCard(d), h("div", { class: "sides" }, !unread && findingsCard(d), testCard(d))];
 }
 const back = () => h("a", { class: "back", href: "/", "data-feature": "back" }, icon("back"), h("span", null, "Overview"));
@@ -483,18 +505,18 @@ function settings(d) {
       h("div", { class: "meters" }, on && meter("Work folder", "Vulnerability list, and anything that has to be unpacked", [on.free, on.total]), meter("appdata", "Only your settings and results", k.appdata), meter("Docker storage", "Only what a test copy writes while it runs", k.docker), k.error && h("p", { class: "error" }, k.error))),
     h("div", { class: "cols" }, h("div", null,
       h("section", { class: "card s" }, h("h2", null, "Scanning"), toggle("scanNew", "Scan when a container gets a new image", "", "scan-new"), time("dailyAt", "Check everything again each day at", "New vulnerabilities also turn up in old images", "daily-at"),
-        toggle("stopped", "Include stopped containers", "", "stopped"), choice("parallel", "Scans at the same time", "", [[1, "1"], [2, "2"], [4, "4"]], "parallel"), toggle("newerImages", "Scan a newer image before I update", "Unpacked in the work folder, then deleted", "newer-images")),
+        toggle("stopped", "Include stopped containers", "", "stopped"), choice("parallel", "Scans at the same time", "", [[1, "1"], [2, "2"], [4, "4"]], "parallel"), toggle("newerImages", "Scan a newer image before I update", "Unpacked in the work folder, then deleted", "newer-images"), toggle("smaller", "Look for smaller editions of my images", "Such as redis:alpine, once a week", "smaller")),
       h("section", { class: "card s" }, h("h2", null, "Sealed test run"), toggle("testRun", "Run a test copy of each image", "No network, folders, passwords or settings", "test-run"),
         choice("testSeconds", "Remove it after", "", [[30, "30 seconds"], [60, "60 seconds"], [120, "2 minutes"]], "test-seconds"), choice("testMaxMB", "It may write at most", "Stopped if it goes over", [[500, "500 MB"], [1000, "1 GB"], [2000, "2 GB"]], "test-writes"),
         some("skipTest", "Skip the test run for", "No containers", "", "skip-test"))),
       h("div", null,
         h("section", { class: "card s" }, h("h2", null, "Findings"), choice("lowest", "Lowest severity to show", "", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["critical", "Critical"]], "lowest"),
-          toggle("noFixApart", "List findings without a fix separately", "", "no-fix-apart"), choice("acceptDays", "Accepted findings return after", "", [[30, "30 days"], [90, "90 days"], [0, "Never"]], "accept-days"),
+          choice("acceptDays", "Accepted findings return after", "", [[30, "30 days"], [90, "90 days"], [0, "Never"]], "accept-days"),
           some("exposed", "Reachable from the internet", "No containers chosen.", "These move up in the overview.", "exposed")),
         h("section", { class: "card s" }, h("h2", null, "Discord alerts"),
           h("div", { class: "r" }, h("label", { for: "webhook" }, "Webhook address", h("small", null, d.webhookSet ? "Saved. It is never shown again." : "Not set, so nothing is sent.")), h("input", { id: "webhook", type: "password", "data-typed": "", placeholder: d.webhookSet ? "Paste a new one" : "Paste it here", autocomplete: "off", "data-input": "webhook", "data-feature": "webhook" })),
           d.webhookSet && h("div", { class: "r" }, label("Try it out"), h("div", { class: "btns" }, h("button", { type: "button", class: "pick", "data-act": "webhook-test", "data-feature": "webhook-test" }, "Send a test"), h("button", { type: "button", class: "pick", "data-act": "webhook-remove", "data-feature": "webhook-remove" }, "Remove"))),
-          choice("alertNow", "Send at once", "", [["critical", "Critical or exploited"], ["high", "High and up"], ["none", "Nothing"]], "alert-now"), time("summaryAt", "Send the rest as a summary at", "", "summary-at")),
+          choice("alertNow", "Send at once", "Only what you can do something about", [["critical", "Critical or exploited"], ["high", "High and up"], ["none", "Nothing"]], "alert-now"), time("summaryAt", "Send the rest as a summary at", "", "summary-at")),
         h("section", { class: "card s" }, h("h2", null, "Access"), h("label", { class: "r" }, label("Ask for a password", "This app can control Docker, so keep it on your own network"), h("input", { type: "checkbox", role: "switch", class: "sw", checked: d.passwordSet, "data-change": "password", "data-feature": "password" })))))];
 }
 

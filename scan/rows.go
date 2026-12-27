@@ -70,7 +70,7 @@ func Rows(s *store.Store, now time.Time) ([]Row, error) {
 			return nil, err
 		}
 		in := Input{State: r.Scan.State, NeverDone: r.Scan.At.IsZero(), Findings: r.Findings, Lowest: set.Lowest, Exposed: r.Exposed,
-			Created: img.Created, Now: now, Newer: r.Newer.State, Fetching: set.NewerImages && r.Newer.Error == ""}
+			Created: img.Created, Now: now, Newer: r.Newer.State, Fetching: r.Newer.State == "available" && set.NewerImages && r.Newer.Error == ""}
 		if in.Accepted, err = s.Accepted(c.Name, now); err != nil {
 			return nil, err
 		}
